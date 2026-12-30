@@ -7,10 +7,10 @@ extension FinaleTour {
         City(
             firstWay: -1,
             stops: [
-                Stop(model: "streetcar", size: 5.8, radius: 5.8, camY: (1.1, 4.6), lookY: 1.7, y: 0),
-                Stop(model: "city_hall", size: 6.2, radius: 7, camY: (0.9, 7.2), lookY: 3, y: 0),
-                Stop(model: "stadium", size: 6.8, radius: 7.2, camY: (6.4, 1.6), lookY: 1.7, y: 0),
-                Stop(model: "cn_tower", size: 10, radius: 5.8, camY: (1, 8.6), lookY: 5.4, y: 0),
+                Stop(model: "streetcar", size: 5.8, radius: 5.8, camY: (1.1, 4.6), lookY: 1.7, y: 0, lift: 0.12),
+                Stop(model: "city_hall", size: 6.2, radius: 7, camY: (0.9, 7.2), lookY: 3, y: 0, lift: 0.04),
+                Stop(model: "stadium", size: 6.8, radius: 7.2, camY: (6.4, 1.6), lookY: 1.7, y: 0, lift: 0.08),
+                Stop(model: "cn_tower", size: 10, radius: 5.8, camY: (1, 8.6), lookY: 5.4, y: 0, lift: 0),
             ],
             scenery: [
                 Scenery(model: "brick_tower", x: -14.3, z: 49.7, size: 6.5, turnDeg: 123, full: true, y: 0),
@@ -51,10 +51,10 @@ extension FinaleTour {
         City(
             firstWay: -1,
             stops: [
-                Stop(model: "neworleans_riverboat", size: 7, radius: 6.2, camY: (1.1, 5), lookY: 2, y: 0),
-                Stop(model: "no_townhouse", size: 5.2, radius: 5.8, camY: (0.9, 6.4), lookY: 2.6, y: 0),
-                Stop(model: "no_trumpet", size: 5.6, radius: 5.6, camY: (5.6, 1.4), lookY: 1.4, y: 0),
-                Stop(model: "no_cathedral", size: 8, radius: 6.8, camY: (1, 7.6), lookY: 4.2, y: 0),
+                Stop(model: "neworleans_riverboat", size: 7, radius: 6.2, camY: (1.1, 5), lookY: 2, y: 0, lift: 0.1),
+                Stop(model: "no_townhouse", size: 5.2, radius: 5.8, camY: (0.9, 6.4), lookY: 2.6, y: 0, lift: 0),
+                Stop(model: "no_trumpet", size: 5.6, radius: 5.6, camY: (5.6, 1.4), lookY: 1.4, y: 0, lift: 0.12),
+                Stop(model: "no_cathedral", size: 8, radius: 6.8, camY: (1, 7.6), lookY: 4.2, y: 0, lift: 0),
             ],
             scenery: [
                 Scenery(model: "no_townhouse_teal", x: -12.2, z: 47.6, size: 5, turnDeg: 156, full: true, y: 0),
@@ -89,10 +89,10 @@ extension FinaleTour {
         City(
             firstWay: -1,
             stops: [
-                Stop(model: "tk_pagoda", size: 7, radius: 5.6, camY: (1.1, 7.4), lookY: 3.4, y: 0),
-                Stop(model: "tk_neon_b", size: 6, radius: 6.2, camY: (0.9, 7), lookY: 3, y: 0),
-                Stop(model: "ch_deco", size: 8.5, radius: 5.8, camY: (6.4, 1.6), lookY: 4.4, y: 0),
-                Stop(model: "tk_tower", size: 10, radius: 6, camY: (1, 8.6), lookY: 5.2, y: 0),
+                Stop(model: "tk_pagoda", size: 7, radius: 5.6, camY: (1.1, 7.4), lookY: 3.4, y: 0, lift: 0),
+                Stop(model: "tk_neon_b", size: 6, radius: 6.2, camY: (0.9, 7), lookY: 3, y: 0, lift: 0.04),
+                Stop(model: "ch_deco", size: 8.5, radius: 5.8, camY: (6.4, 1.6), lookY: 4.4, y: 0, lift: 0),
+                Stop(model: "tk_tower", size: 10, radius: 6, camY: (1, 8.6), lookY: 5.2, y: 0, lift: 0),
             ],
             scenery: [
                 Scenery(model: "tk_neon_a", x: -11.4, z: 48.1, size: 6.5, turnDeg: 150, full: true, y: 0),
@@ -131,10 +131,10 @@ extension FinaleTour {
         City(
             firstWay: -1,
             stops: [
-                Stop(model: "ac_lighthouse", size: 7.5, radius: 5.6, camY: (1.1, 7.4), lookY: 3.7, y: 0),
-                Stop(model: "ac_lodge", size: 6, radius: 6.2, camY: (0.9, 6.4), lookY: 2.2, y: 0),
-                Stop(model: "ac_memorial", size: 6.4, radius: 6.4, camY: (5.8, 1.5), lookY: 2.3, y: 0),
-                Stop(model: "ac_gate", size: 7, radius: 6.4, camY: (1, 7.4), lookY: 3.5, y: 0),
+                Stop(model: "ac_lighthouse", size: 7.5, radius: 5.6, camY: (1.1, 7.4), lookY: 3.7, y: 0, lift: 0),
+                Stop(model: "ac_lodge", size: 6, radius: 6.2, camY: (0.9, 6.4), lookY: 2.2, y: 0, lift: 0.06),
+                Stop(model: "ac_memorial", size: 6.4, radius: 6.4, camY: (5.8, 1.5), lookY: 2.3, y: 0, lift: 0.06),
+                Stop(model: "ac_gate", size: 7, radius: 6.4, camY: (1, 7.4), lookY: 3.5, y: 0, lift: 0.04),
             ],
             scenery: [
                 Scenery(model: "ac_palm", x: -13.2, z: 48.5, size: 5, turnDeg: 164, full: true, y: 0),
@@ -170,10 +170,10 @@ extension FinaleTour {
         City(
             firstWay: -1,
             stops: [
-                Stop(model: "au_module", size: 6, radius: 5.8, camY: (1.6, 6.4), lookY: 3.4, y: 2),
-                Stop(model: "au_astronaut", size: 3.6, radius: 4.4, camY: (1.8, 6), lookY: 3.7, y: 2),
-                Stop(model: "au_cupola", size: 4.6, radius: 5, camY: (6.6, 2.2), lookY: 3.2, y: 2),
-                Stop(model: "au_skylab", size: 7.4, radius: 7.2, camY: (1.8, 7.6), lookY: 4, y: 2),
+                Stop(model: "au_module", size: 6, radius: 5.8, camY: (1.6, 6.4), lookY: 3.4, y: 2, lift: 0),
+                Stop(model: "au_astronaut", size: 3.6, radius: 4.4, camY: (1.8, 6), lookY: 3.7, y: 2, lift: 0),
+                Stop(model: "au_cupola", size: 4.6, radius: 5, camY: (6.6, 2.2), lookY: 3.2, y: 2, lift: 0),
+                Stop(model: "au_skylab", size: 7.4, radius: 7.2, camY: (1.8, 7.6), lookY: 4, y: 2, lift: 0),
             ],
             scenery: [
                 Scenery(model: "au_module", x: -9.8, z: 45.1, size: 5.4, turnDeg: 132, full: true, y: 2.8),

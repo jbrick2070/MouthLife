@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN_PIECES, FINALE_HOST_IDS, FINALE_TIMES, PRIZE_MOLAR, finaleMountain } from '../src/config/cityFinale';
+import { ENDING_CREDIT_TOP, ENDING_FLYOVER_MOLAR, ENDING_TIMES, CAMPAIGN_PIECES, FINALE_HOST_IDS, FINALE_TIMES, PRIZE_MOLAR, finaleMountain, finaleProbe } from '../src/config/cityFinale';
 import { cityArtForHost, SKYLINE_HOST_IDS } from '../src/config/citySkylines';
 import { EMBLEM_WORLD, STAGE, finaleCamera3D, ledge3D, skylineWorld, stageWorld, wormholeWindow, type Vec3 } from '../src/config/finale3d';
 import {
@@ -14,9 +14,14 @@ import {
   HERO_STILLS,
   HERO_STILL_AT,
   MAX_VFOV,
+  PRIZE_LAG,
   SHAPED_BURST_DRAW_IN,
   SHAPED_BURST_LIFE,
   SIGN_BOOST,
+  SKY_OPENS,
+  SHIP_LEAVES,
+  CREDITS_UPRIGHT,
+  endingFraming,
   cityAurora,
   cityFraming,
   emblemOutline,
@@ -53,25 +58,32 @@ function swift(text: string, pattern: RegExp): number[] {
 }
 
 const UPRIGHT = 393 / 852;
+/** Tall enough for the whole of an upright framing. */
+const TALLEST = 0.45;
 const PHONE_SIDEWAYS = 852 / 393;
 const TABLET_SIDEWAYS = 1366 / 1024;
 const SCREENS = [UPRIGHT, PHONE_SIDEWAYS, TABLET_SIDEWAYS];
 
 describe("the endings' framing has the Apple app's numbers", () => {
   it('for each stage of the show', () => {
-    for (const name of ['climbUpright', 'ringUpright', 'ringWide', 'ringSideways', 'prizeWide'] as const) {
+    for (const name of ['waveUpright', 'heroUpright', 'quietUpright', 'signUpright', 'prizeUpright', 'climbUpright', 'ringUpright', 'ringWide', 'ringSideways', 'prizeWide', 'creditsUpright'] as const) {
       const [zoom, lift] = swift(CORE, new RegExp(`static let ${name} = Adjust\\(zoom: ([-\\d.]+), lift: ([-\\d.]+)\\)`));
       expect(FRAMING[name], name).toEqual({ zoom, lift });
     }
     expect([FRAMING_EASE]).toEqual(swift(CORE, /static let ease = ([\d.]+)/));
+    expect(SHIP_LEAVES).toEqual(swift(CORE, /static let shipLeaves = \(from: ([\d.]+), to: ([\d.]+)\)/));
+    expect(SKY_OPENS).toEqual(swift(CORE, /static let skyOpens = \(from: ([\d.]+), to: ([\d.]+)\)/));
+    const { molarGrow, molarUp, nameUp } = CREDITS_UPRIGHT;
+    expect([molarGrow, molarUp, nameUp]).toEqual(swift(CORE, /static let credits = \(molarGrow: ([\d.]+), molarUp: ([\d.]+), nameUp: ([\d.]+)\)/));
+    expect([PRIZE_LAG]).toEqual(swift(CORE, /static let prizeLag = ([\d.]+)/));
     // where each screen shape begins, and how early the climb's framing starts
     expect(swift(CORE, /let upright = aspect < ([\d.]+)/)).toEqual([1]);
     expect(swift(CORE, /let wide = aspect > ([\d.]+)/)).toEqual([1.9]);
     expect(cityFraming(17, 1.9, false)).toEqual(FRAMING.none);
     expect(cityFraming(17, 1.91, false)).toEqual(FRAMING.prizeWide);
     const [lead] = swift(CORE, /mix\(a, climb, step\(CityFinale\.molarEnd - \(reducedMotion \? 0 : ([\d.]+)\)\)\)/);
-    expect(cityFraming(T.molarEnd - lead - 0.001, UPRIGHT, false)).toEqual(FRAMING.none);
-    expect(cityFraming(T.molarEnd - lead + 0.1, UPRIGHT, false).zoom).toBeGreaterThan(1);
+    expect(cityFraming(T.molarEnd - lead - 0.001, TALLEST, false)).toEqual(FRAMING.prizeUpright);
+    expect(cityFraming(T.molarEnd - lead + 0.1, TALLEST, false).zoom).toBeGreaterThan(FRAMING.prizeUpright.zoom);
     expect(cityFraming(T.molarEnd - lead + FRAMING_EASE + 0.001, UPRIGHT, false)).toEqual(FRAMING.climbUpright);
   });
 
@@ -121,17 +133,55 @@ describe("the endings' framing has the Apple app's numbers", () => {
 
 // The cases of native-apple/Tests/MouthLifeCoreTests/FinaleFramingTests.swift.
 describe('the framing through the show', () => {
-  it('keeps the shared framing before the emblem', () => {
-    for (const aspect of SCREENS)
+  it('keeps the shared framing before the emblem on a sideways screen', () => {
+    for (const aspect of [PHONE_SIDEWAYS, TABLET_SIDEWAYS])
       for (let t = 0; t <= 13.4; t += 0.7)
         for (const rm of [false, true]) expect(cityFraming(t, aspect, rm), `t ${t} aspect ${aspect}`).toEqual(FRAMING.none);
+  });
+
+  // Owner 2026-12-29: "it needs to be more full frame", in every city.
+  it('fills an upright screen from the first shot of the city to the last', () => {
+    expect(cityFraming(3, TALLEST, false)).toEqual(FRAMING.waveUpright);
+    expect(cityFraming(7, TALLEST, false)).toEqual(FRAMING.quietUpright);
+    expect(cityFraming(3, TALLEST, true)).toEqual(FRAMING.quietUpright);
+    expect(cityFraming(11, TALLEST, false)).toEqual(FRAMING.heroUpright);
+    expect(cityFraming(15, TALLEST, false)).toEqual(FRAMING.signUpright);
+    expect(cityFraming(17, TALLEST, false)).toEqual(FRAMING.signUpright);
+    expect(cityFraming(20, TALLEST, false)).toEqual(FRAMING.prizeUpright);
+    // less of it on a tablet, which has less height to fill
+    expect(cityFraming(11, 3 / 4, false).zoom).toBeGreaterThan(1.2);
+    expect(cityFraming(11, 3 / 4, false).zoom).toBeLessThan(cityFraming(11, UPRIGHT, false).zoom);
+  });
+
+  it('fills an upright screen over each city of the grand ending, and leaves its tooth and sideways screens alone', () => {
+    expect(endingFraming(ENDING_TIMES.creditsStart, TALLEST)).toEqual(FRAMING.creditsUpright);
+    expect(endingFraming(ENDING_TIMES.finaleStart - 0.01, TALLEST)).toEqual(FRAMING.creditsUpright);
+    for (const t of [0, ENDING_TIMES.creditsStart - 0.01, ENDING_TIMES.finaleStart, 70]) expect(endingFraming(t, TALLEST)).toEqual(FRAMING.none);
+    for (const aspect of [PHONE_SIDEWAYS, TABLET_SIDEWAYS]) expect(endingFraming(30, aspect)).toEqual(FRAMING.none);
+    // the city's name keeps clear of the larger tooth: its middle, less the crown's lowest edge, in stage units
+    const tooth = ENDING_FLYOVER_MOLAR.y + (0.25 * ENDING_FLYOVER_MOLAR.scale) / 0.34 + CREDITS_UPRIGHT.molarUp;
+    const foot = tooth - 0.81 * ENDING_FLYOVER_MOLAR.scale * (1 + CREDITS_UPRIGHT.molarGrow);
+    expect(ENDING_CREDIT_TOP + CREDITS_UPRIGHT.nameUp).toBeLessThan(foot - 0.05);
+  });
+
+  // The bonus cities have no opening flight: there the ship was cut by the top edge once the picture came closer.
+  it('keeps the ship in an upright picture while it lights the city', () => {
+    for (const [w, h] of [[390, 844], [360, 800], [1024, 1366]] as const) {
+      for (let t = 2.2; t <= 4.6; t += 0.1) {
+        const p = finaleProbe(t, false);
+        const at = skylineWorld(p.x, p.y, 0);
+        const { x, y } = shown(t, w, h, [at[0], at[1], at[2] + 3.5]);
+        expect(y, `${w} x ${h} at ${t}`).toBeGreaterThan(0.2);
+        expect(y, `${w} x ${h} at ${t}`).toBeLessThan(0.6);
+        expect(x, `${w} x ${h} at ${t}`).toBeGreaterThan(0.12);
+        expect(x, `${w} x ${h} at ${t}`).toBeLessThan(0.92);
+      }
+    }
   });
 
   it('fills an upright screen with the climb and the ring', () => {
     expect(cityFraming(24, UPRIGHT, false)).toEqual(FRAMING.climbUpright);
     expect(cityFraming(28, UPRIGHT, false)).toEqual(FRAMING.ringUpright);
-    // the emblem and the prize are untouched upright
-    expect(cityFraming(17, UPRIGHT, false)).toEqual(FRAMING.none);
   });
 
   it('on a phone held sideways lifts the prize and tightens the ring only', () => {
@@ -156,12 +206,15 @@ describe('the framing through the show', () => {
   });
 
   it('cuts with the show under Reduce Motion', () => {
-    expect(cityFraming(T.molarEnd - 0.01, UPRIGHT, true)).toEqual(FRAMING.none);
+    expect(cityFraming(T.molarEnd - 0.01, TALLEST, true)).toEqual(FRAMING.prizeUpright);
     expect(cityFraming(T.molarEnd, UPRIGHT, true)).toEqual(FRAMING.climbUpright);
     expect(cityFraming(T.portalOpen, UPRIGHT, true)).toEqual(FRAMING.ringUpright);
     expect(cityFraming(T.showEnd, PHONE_SIDEWAYS, true)).toEqual(FRAMING.prizeWide);
     for (let t = 0; t <= 30; t += 0.05)
-      expect([FRAMING.none, FRAMING.climbUpright, FRAMING.ringUpright], `in-between framing at ${t}`).toContainEqual(cityFraming(t, UPRIGHT, true));
+      expect(
+        [FRAMING.quietUpright, FRAMING.heroUpright, FRAMING.signUpright, FRAMING.prizeUpright, FRAMING.climbUpright, FRAMING.ringUpright],
+        `in-between framing at ${t}`
+      ).toContainEqual(cityFraming(t, TALLEST, true));
   });
 
   it('still climbs a rocket from its start to its burst', () => {
@@ -272,14 +325,17 @@ describe("the city's hero moment", () => {
         const foot = shown(t, w, h, skylineWorld(x, 0, 0));
         const top = shown(t, w, h, skylineWorld(x, TOP, 0));
         expect(foot.x).toBeCloseTo(0.5, 6);
-        // clear of the host's bubble at the bottom, with the sky over the roofs for the fireworks
-        expect(foot.y, `foot at ${t}`).toBeLessThan(0.84);
-        expect(top.y, `top at ${t}`).toBeGreaterThan(0.2);
+        // clear of the host's bubble at the bottom (it comes with the fireworks), with the sky over the roofs for those
+        expect(foot.y, `foot at ${t}`).toBeLessThan(t < SKY_OPENS[1] ? 0.88 : 0.84);
+        expect(top.y, `top at ${t}`).toBeGreaterThan(t < SKY_OPENS[1] ? 0.12 : 0.2);
         const size = foot.y - top.y;
         // the close-up is the opening flight's (finaleTour.ts); this is the full view of the whole city
         expect(size, `size at ${t}`).toBeGreaterThan(0.26);
         const shared = shown(t, w, h, skylineWorld(32, 0, 0), false, false).y - shown(t, w, h, skylineWorld(32, TOP, 0), false, false).y;
         if (t > 7.9) expect(size / shared, `against the shared shot at ${t}`).toBeGreaterThan(1.7);
+      }
+      // from the end of the opening flight; the camera turns back a little after 12 s
+      for (let t = 7; t <= 12.6; t += 0.1) {
         for (let k = 0; k <= 64; k++) {
           const at = shown(t, w, h, skylineWorld(k, 0, 0)).x;
           if (at > 0.02 && at < 0.98) {
@@ -289,7 +345,7 @@ describe("the city's hero moment", () => {
         }
       }
       expect(from).toBeLessThanOrEqual(10);
-      expect(to).toBeGreaterThanOrEqual(57);
+      expect(to).toBeGreaterThanOrEqual(56);
     });
 
     it(`${name}: every shell bursts in the picture, large`, () => {
@@ -311,7 +367,7 @@ describe("the city's hero moment", () => {
           }
         });
       });
-      expect(heroSky('burst', tall)).toBeGreaterThanOrEqual(2);
+      expect(heroSky('burst', tall) * cityFraming(11, w / h, false).zoom).toBeGreaterThanOrEqual(2);
     });
 
     it(`${name}: the camera flies with no jump, and hands over to the shared path for the sign`, () => {

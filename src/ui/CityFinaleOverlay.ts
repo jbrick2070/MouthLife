@@ -86,6 +86,7 @@ import {
   type FinaleNote,
   type MolarFinish,
 } from '../config/cityFinale';
+import { CREDITS_UPRIGHT, tallness } from '../config/finaleFraming';
 import { tourNotes } from '../config/finaleTour';
 import { ALL_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
@@ -2409,7 +2410,8 @@ export class CityFinaleOverlay implements OverlayView {
         creditEl.querySelector('.finale-credit-role')!.textContent = city.hostRole;
       }
       // just under the molar and its swarm (on a tall phone that is lower than 30% down)
-      creditEl.style.top = `${Math.max(this.h * 0.3, this.stageY(ENDING_CREDIT_TOP) + 8)}px`;
+      const up = this.stage3d ? CREDITS_UPRIGHT.nameUp * tallness(this.w / this.h) : 0;
+      creditEl.style.top = `${Math.max(this.h * 0.3, this.stageY(ENDING_CREDIT_TOP + up) + 8)}px`;
     }
     show('thanks', e >= E.finaleStart + 0.8 && e < E.end - 0.5);
     show('perfect', this.allGold && e >= E.face + 0.3 && e < E.end - 0.5);

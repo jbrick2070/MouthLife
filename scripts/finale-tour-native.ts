@@ -23,7 +23,7 @@ export function tourSwift(): string {
     (c) => `        City(
             firstWay: ${c.firstWay},
             stops: [
-${c.stops.map((s) => `                Stop(model: "${s.model}", size: ${s.size}, radius: ${s.radius}, camY: (${s.camY.join(', ')}), lookY: ${s.lookY}, y: ${s.y ?? 0}),`).join('\n')}
+${c.stops.map((s) => `                Stop(model: "${s.model}", size: ${s.size}, radius: ${s.radius}, camY: (${s.camY.join(', ')}), lookY: ${s.lookY}, y: ${s.y ?? 0}, lift: ${s.lift ?? 0}),`).join('\n')}
             ],
             scenery: [
 ${c.scenery.map(([m, x, z, size, turn, full, y]) => `                Scenery(model: "${m}", x: ${x}, z: ${z}, size: ${size}, turnDeg: ${turn}, full: ${full === 1}, y: ${y}),`).join('\n')}

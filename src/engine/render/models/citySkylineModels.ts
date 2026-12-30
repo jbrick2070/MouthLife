@@ -248,7 +248,7 @@ const ORBIT_AURORA: SkylineModelPlan = {
     { model: 'au_module', x: 29.2, y: -0.5, z: -0.8, size: 3.8, turnDeg: 180, finaleY: 2.75 },
     { model: 'au_astronaut', x: 35.6, y: -0.4, z: -0.2, size: 1.4, turnDeg: -20, group: 10, hasWindows: false, finaleY: 1.15 },
     { model: 'au_wing', x: 40.4, y: -0.2, z: -0.6, size: 5.2, turnDeg: 180, finaleY: 2.1, finaleStandsUp: true },
-    { model: 'au_skylab', x: 55.2, y: -0.5, z: -0.9, size: 5.4, turnDeg: 90, finaleY: 1.95 },
+    { model: 'au_skylab', x: 52, y: -0.5, z: -0.9, size: 5.4, turnDeg: 90, finaleY: 1.95 },
   ],
   replacedBoxes: [
     [11.1, 2.0, 44.0, 5.3], // the truss, the solar wings, the hull, cupola, arm and airlock

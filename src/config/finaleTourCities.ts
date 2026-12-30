@@ -12,6 +12,8 @@ export interface TourStop {
   readonly camY: readonly [number, number];
   /** The height it looks at. */
   readonly lookY: number;
+  /** How far the picture moves up round it on a phone held upright, as a share of its height (finaleTour.ts). */
+  readonly lift?: number;
   /** The height of its foot (a city that floats). */
   readonly y?: number;
 }
@@ -29,9 +31,9 @@ export const FINALE_TOURS: readonly TourCity[] = [
   {
     firstWay: -1,
     stops: [
-      { model: 'streetcar', size: 5.8, radius: 5.8, camY: [1.1, 4.6], lookY: 1.7 },
-      { model: 'city_hall', size: 6.2, radius: 7, camY: [0.9, 7.2], lookY: 3 },
-      { model: 'stadium', size: 6.8, radius: 7.2, camY: [6.4, 1.6], lookY: 1.7 },
+      { model: 'streetcar', size: 5.8, radius: 5.8, camY: [1.1, 4.6], lookY: 1.7, lift: 0.12 },
+      { model: 'city_hall', size: 6.2, radius: 7, camY: [0.9, 7.2], lookY: 3, lift: 0.04 },
+      { model: 'stadium', size: 6.8, radius: 7.2, camY: [6.4, 1.6], lookY: 1.7, lift: 0.08 },
       { model: 'cn_tower', size: 10, radius: 5.8, camY: [1, 8.6], lookY: 5.4 },
     ],
     scenery: [
@@ -73,9 +75,9 @@ export const FINALE_TOURS: readonly TourCity[] = [
   {
     firstWay: -1,
     stops: [
-      { model: 'neworleans_riverboat', size: 7, radius: 6.2, camY: [1.1, 5], lookY: 2 },
+      { model: 'neworleans_riverboat', size: 7, radius: 6.2, camY: [1.1, 5], lookY: 2, lift: 0.1 },
       { model: 'no_townhouse', size: 5.2, radius: 5.8, camY: [0.9, 6.4], lookY: 2.6 },
-      { model: 'no_trumpet', size: 5.6, radius: 5.6, camY: [5.6, 1.4], lookY: 1.4 },
+      { model: 'no_trumpet', size: 5.6, radius: 5.6, camY: [5.6, 1.4], lookY: 1.4, lift: 0.12 },
       { model: 'no_cathedral', size: 8, radius: 6.8, camY: [1, 7.6], lookY: 4.2 },
     ],
     scenery: [
@@ -112,7 +114,7 @@ export const FINALE_TOURS: readonly TourCity[] = [
     firstWay: -1,
     stops: [
       { model: 'tk_pagoda', size: 7, radius: 5.6, camY: [1.1, 7.4], lookY: 3.4 },
-      { model: 'tk_neon_b', size: 6, radius: 6.2, camY: [0.9, 7], lookY: 3 },
+      { model: 'tk_neon_b', size: 6, radius: 6.2, camY: [0.9, 7], lookY: 3, lift: 0.04 },
       { model: 'ch_deco', size: 8.5, radius: 5.8, camY: [6.4, 1.6], lookY: 4.4 },
       { model: 'tk_tower', size: 10, radius: 6, camY: [1, 8.6], lookY: 5.2 },
     ],
@@ -154,9 +156,9 @@ export const FINALE_TOURS: readonly TourCity[] = [
     firstWay: -1,
     stops: [
       { model: 'ac_lighthouse', size: 7.5, radius: 5.6, camY: [1.1, 7.4], lookY: 3.7 },
-      { model: 'ac_lodge', size: 6, radius: 6.2, camY: [0.9, 6.4], lookY: 2.2 },
-      { model: 'ac_memorial', size: 6.4, radius: 6.4, camY: [5.8, 1.5], lookY: 2.3 },
-      { model: 'ac_gate', size: 7, radius: 6.4, camY: [1, 7.4], lookY: 3.5 },
+      { model: 'ac_lodge', size: 6, radius: 6.2, camY: [0.9, 6.4], lookY: 2.2, lift: 0.06 },
+      { model: 'ac_memorial', size: 6.4, radius: 6.4, camY: [5.8, 1.5], lookY: 2.3, lift: 0.06 },
+      { model: 'ac_gate', size: 7, radius: 6.4, camY: [1, 7.4], lookY: 3.5, lift: 0.04 },
     ],
     scenery: [
       ['ac_palm', -13.2, 48.5, 5, 164, 1, 0],

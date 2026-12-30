@@ -44,6 +44,26 @@ final class FinaleTourTests: XCTestCase {
         }
     }
 
+    /// Owner 2026-12-29: HYDRA-1 "constantly stuttering during ending sequences". It jumped three units and spun half
+    /// round in a few frames wherever one circle handed it to the next.
+    func testTheShipNeverJumpsOrSpins() {
+        for city in FinaleTour.cities {
+            let plan = FinaleTour.plan(city)
+            var last = FinaleTour.shipAt(plan, plan.start)
+            var speed = 0.0
+            for t in stride(from: plan.start + 1.0 / 60, to: FinaleTour.arcsEnd, by: 1.0 / 60) {
+                let now = FinaleTour.shipAt(plan, t)
+                let turned = (now.heading - last.heading).remainder(dividingBy: 360)
+                XCTAssertLessThan(abs(turned), 3, "turned at \(t)")
+                let went = simd_length(now.pos - last.pos)
+                XCTAssertLessThan(went * 60, 16, "too fast at \(t)")
+                if speed > 0 { XCTAssertLessThan(abs(went - speed), 0.02, "jolt at \(t)") }
+                speed = went
+                last = now
+            }
+        }
+    }
+
     func testItNeverJumps() {
         for city in FinaleTour.cities {
             let plan = FinaleTour.plan(city)

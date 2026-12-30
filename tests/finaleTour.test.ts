@@ -20,6 +20,7 @@ import {
 } from '../src/config/finaleTour';
 import { FINALE_TOURS } from '../src/config/finaleTourCities';
 import { decodeKitSteps, type KitModel } from '../src/engine/render/models/modelFile';
+import { keepInPicture } from '../src/engine/render/models/shipInPicture';
 import { runNow } from '../src/engine/render/models/inSteps';
 import { TOUR_SAMPLES_PATH, TOUR_SWIFT_PATH, samplesSwift, tourSwift } from '../scripts/finale-tour-native';
 
@@ -167,6 +168,32 @@ describe('the flight that opens a city’s ending', () => {
       expect(most.turn).toBeLessThan(165);
       expect(most.roll).toBeLessThan(30);
       expect(most.lens).toBeLessThan(45);
+    }
+  });
+
+  // Owner 2026-12-29: HYDRA-1 "constantly stuttering during ending sequences". It jumped three units and spun half
+  // round in a few frames wherever one circle handed it to the next.
+  it('the ship never jumps or spins: it crosses the picture smoothly from landmark to landmark', () => {
+    const step = 1 / 60;
+    for (const plan of PLANS) {
+      let last: { x: number; y: number; vx: number; vy: number; heading: number } | null = null;
+      for (let t = plan.start + 0.5; t < TOUR.arcsEnd - 1; t += step) {
+        const ship = tourShip(plan, t);
+        const cam = cameraAt(plan, t, SCREENS[0]);
+        const p = new THREE.Vector3(...ship.pos);
+        keepInPicture(p, cam, t);
+        p.project(cam);
+        // on a phone, in points
+        const now = { x: p.x * 196, y: p.y * 426, vx: 0, vy: 0, heading: ship.heading };
+        if (last) {
+          now.vx = now.x - last.x;
+          now.vy = now.y - last.y;
+          const turned = ((((now.heading - last.heading) % 360) + 540) % 360) - 180;
+          expect(Math.abs(turned), `turned at ${t.toFixed(2)}`).toBeLessThan(3);
+          if (last.vx !== 0) expect(Math.hypot(now.vx - last.vx, now.vy - last.vy), `jolt at ${t.toFixed(2)}`).toBeLessThan(3);
+        }
+        last = now;
+      }
     }
   });
 

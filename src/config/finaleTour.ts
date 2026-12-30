@@ -38,6 +38,8 @@ export const TOUR = {
   /** The share of a circle over which the camera turns to the landmark, and away from it again. */
   turnIn: 0.3,
   turnOut: 0.2,
+  /** The share of a circle over which the ship comes in from where the circles touch, and goes out to there again. */
+  crossing: 0.3,
   /** Everything is eased over this many seconds either side. */
   ease: 0.45,
   /** How far it leans into a turn (degrees). */
@@ -45,7 +47,12 @@ export const TOUR = {
   /** How bright the sky is as the flight starts and as it ends. */
   sky: [0.72, 1],
   /** The lens up and down, on a wide screen and on a phone held upright (degrees). */
-  fov: [50, 71],
+  fov: [50, 66],
+  /**
+   * On a phone held upright the picture moves up by this share of its height between the landmarks, and by each
+   * landmark's own `lift` round it: the low ones stood under an empty sky.
+   */
+  crossingLift: 0.1,
   /** A landmark lights up this long before the camera comes to it. */
   lightLead: 2.8,
   /** The ship: seconds ahead of the camera, its share of the circle's radius, below the camera, its size, and how low it may go. */
@@ -135,9 +142,14 @@ interface TourRaw {
   lookY: number;
   /** How far ahead it looks. */
   reach: number;
+  /** How far the picture moves up on a phone held upright, as a share of its height. */
+  lift: number;
 }
 
-/** `inward`: the share of the circle's radius (the ship flies inside the camera). */
+/**
+ * `inward`: the share of the circle's radius (the ship flies inside the camera). Where two circles touch it is out on
+ * the circle itself: that is the only place both have, and staying inside it jumped from one circle into the next.
+ */
 function tourRaw(plan: TourPlan, t: number, inward: number, out: TourRaw): TourRaw {
   const { circles, city } = plan;
   const n = circles.length;
@@ -146,7 +158,8 @@ function tourRaw(plan: TourPlan, t: number, inward: number, out: TourRaw): TourR
   const u = along - i;
   const o = circles[i];
   const turned = o.from + o.way * o.sweep * Math.min(1, u);
-  const r = o.radius * inward;
+  const edge = Math.min(i === 0 ? 1 : u / TOUR.crossing, (1 - u) / TOUR.crossing);
+  const r = o.radius * mix(1, inward, smooth01(edge));
   const s = Math.sin(turned * RAD);
   const c = Math.cos(turned * RAD);
   out.x = o.x + r * s;
@@ -175,6 +188,8 @@ function tourRaw(plan: TourPlan, t: number, inward: number, out: TourRaw): TourR
   const startLook = i === 0 ? stop.lookY : (stop.camY[0] + stop.lookY) / 2;
   out.y = half ? mix(stop.camY[0], stop.camY[1], k) : mix(stop.camY[1], endY, k);
   out.lookY = half ? mix(startLook, stop.lookY, k) : mix(stop.lookY, endLook, k);
+  const lift = stop.lift ?? 0;
+  out.lift = half ? mix(i === 0 ? lift : TOUR.crossingLift, lift, k) : mix(lift, TOUR.crossingLift, k);
   return out;
 }
 
@@ -182,7 +197,7 @@ function mix(a: number, b: number, k: number): number {
   return a + (b - a) * k;
 }
 
-const EASE_STEPS = 4;
+const EASE_STEPS = 12;
 
 /** Where the camera is at show time `t`, what it looks at, its lean (degrees) and its lens on this screen. */
 export interface TourShot {
@@ -208,14 +223,16 @@ export function tourShot(
   out.target[1] = e.lookY;
   out.target[2] = e.z + e.reach * Math.cos(e.face * RAD);
   out.roll = reducedMotion ? 0 : e.lean;
-  out.fov = mix(TOUR.fov[0], TOUR.fov[1], tallness(aspect));
+  const tall = tallness(aspect);
+  out.fov = mix(TOUR.fov[0], TOUR.fov[1], tall);
+  out.target[1] -= e.lift * tall * 2 * Math.tan((out.fov * RAD) / 2) * e.reach;
   return out;
 }
 
 /** The flight, eased: the mean of moments round about. */
 function tourEased(plan: TourPlan, t: number, inward: number): TourRaw {
-  const sum: TourRaw = { x: 0, z: 0, face: 0, lean: 0, y: 0, lookY: 0, reach: 0 };
-  const raw: TourRaw = { x: 0, z: 0, face: 0, lean: 0, y: 0, lookY: 0, reach: 0 };
+  const sum: TourRaw = { x: 0, z: 0, face: 0, lean: 0, y: 0, lookY: 0, reach: 0, lift: 0 };
+  const raw: TourRaw = { x: 0, z: 0, face: 0, lean: 0, y: 0, lookY: 0, reach: 0, lift: 0 };
   let total = 0;
   for (let k = -EASE_STEPS; k <= EASE_STEPS; k++) {
     const w = EASE_STEPS + 1 - Math.abs(k);
@@ -227,6 +244,7 @@ function tourEased(plan: TourPlan, t: number, inward: number): TourRaw {
     sum.y += raw.y * w;
     sum.lookY += raw.lookY * w;
     sum.reach += raw.reach * w;
+    sum.lift += raw.lift * w;
     total += w;
   }
   sum.x /= total;
@@ -236,6 +254,7 @@ function tourEased(plan: TourPlan, t: number, inward: number): TourRaw {
   sum.y /= total;
   sum.lookY /= total;
   sum.reach /= total;
+  sum.lift /= total;
   return sum;
 }
 
@@ -290,11 +309,12 @@ export function tourSky(plan: TourPlan, t: number): number {
 
 /** The ship, ahead of the camera and inside its circle: its place, and the way it flies (degrees round from +z to +x). */
 export function tourShip(plan: TourPlan, t: number): { pos: Vec3; heading: number } {
-  const { ahead, inward, below } = TOUR.ship;
+  const { ahead, inward, below, lowest } = TOUR.ship;
   const now = tourEased(plan, t + ahead, inward);
   const then = tourEased(plan, t + ahead + 0.1, inward);
   return {
-    pos: [now.x, Math.max(TOUR.ship.lowest, now.y - below), now.z],
+    // levels off softly over the water
+    pos: [now.x, lowest + Math.log1p(Math.exp((now.y - below - lowest) * 4)) / 4, now.z],
     heading: Math.atan2(then.x - now.x, then.z - now.z) / RAD,
   };
 }

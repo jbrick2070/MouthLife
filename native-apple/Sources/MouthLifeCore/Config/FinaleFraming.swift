@@ -21,6 +21,18 @@ public enum FinaleFraming {
         public static let none = Adjust(zoom: 1, lift: 0)
     }
 
+    /// The flight along the city until its sign goes up, upright: the city stood in the bottom third under an empty sky
+    /// (owner 2026-12-29: "it needs to be more full frame"). Its buildings fill the middle, the fireworks the sky over them.
+    public static let heroUpright = Adjust(zoom: 1.7, lift: 0.18)
+    /// Before that, where no flight opens the show: the ship lights the city from over its roofs, and both are in the
+    /// picture.
+    public static let waveUpright = Adjust(zoom: 1.2, lift: 0.1)
+    /// ...closer still until the fireworks start (`skyOpens`): there is nothing in the sky before them.
+    public static let quietUpright = Adjust(zoom: 2.2, lift: 0.3)
+    /// The sign and the coin, upright: across most of the width, a little above the middle.
+    public static let signUpright = Adjust(zoom: 1.4, lift: 0.17)
+    /// The prize the coin lands on, upright: it is wide already, so only higher.
+    public static let prizeUpright = Adjust(zoom: 1.04, lift: 0.17)
     /// The climb (the mountain rises from `CityFinale.molarEnd`): upright, a little tighter and the
     /// picture lifted so the summit sits about a quarter of the way down instead of 42%. Tighter than
     /// this and the lowest ledges' medals are cut by the sides of the screen.
@@ -32,9 +44,18 @@ public enum FinaleFraming {
     public static let ringWide = Adjust(zoom: 1.7, lift: 0)
     /// The ring on other sideways screens (an iPad, a Mac window).
     public static let ringSideways = Adjust(zoom: 1.45, lift: 0)
+    /// The grand ending's visit to each city, upright: the city larger and higher, under the finished tooth.
+    public static let creditsUpright = Adjust(zoom: 1.7, lift: 0.1)
     /// A phone held sideways during the emblem and the prize (14-19.5 s): the city stood half under
     /// the bottom edge, so the picture moves up by about two world units.
     public static let prizeWide = Adjust(zoom: 1, lift: 0.1)
+
+    /// The ship has lit the city and leaves the picture between these show times.
+    public static let shipLeaves = (from: 5.2, to: 6.6)
+    /// The first fireworks burst between these show times.
+    public static let skyOpens = (from: 8.0, to: 9.2)
+    /// The coin is seen whole before the prize comes in under it.
+    static let prizeLag = 0.3
 
     /// How long each change of framing takes with motion (seconds); under Reduce Motion it cuts.
     public static let ease = 0.8
@@ -45,21 +66,46 @@ public enum FinaleFraming {
         let wide = aspect > 1.9
         let climb: Adjust = upright ? climbUpright : .none
         let ring: Adjust = upright ? ringUpright : (wide ? ringWide : ringSideways)
-        let prize: Adjust = wide ? prizeWide : .none
+        let tall = tallness(aspect)
         // Each stage eases in over `ease` seconds (with motion) from the time it starts; under Reduce
         // Motion it cuts at that time instead, as the still shots do.
         func step(_ at: Double) -> Double {
             if reducedMotion { return t >= at ? 1 : 0 }
             return CityFinale.smooth01((t - at) / ease)
         }
+        var a = Adjust.none
+        if tall > 0 {
+            let opens = reducedMotion ? (t >= skyOpens.from ? 1 : 0) : CityFinale.smooth01((t - skyOpens.from) / (skyOpens.to - skyOpens.from))
+            // (under Reduce Motion there is no ship)
+            let left = reducedMotion ? 1 : CityFinale.smooth01((t - shipLeaves.from) / (shipLeaves.to - shipLeaves.from))
+            a = mix(share(waveUpright, tall), share(quietUpright, tall), left)
+            a = mix(a, share(heroUpright, tall), opens)
+        }
         // the prize framing: from the emblem rocket's climb to the molar (with motion it hands over to the climb)
-        let prizeIn = step(CityFinale.showEnd) * (1 - step(CityFinale.molarEnd - (reducedMotion ? 0 : 0.4)))
-        var a = mix(.none, prize, prizeIn)
+        if wide { a = mix(a, prizeWide, step(CityFinale.showEnd) * (1 - step(CityFinale.molarEnd - (reducedMotion ? 0 : 0.4)))) }
+        if tall > 0 {
+            a = mix(a, share(signUpright, tall), step(CityFinale.showEnd))
+            a = mix(a, share(prizeUpright, tall), step(CityFinale.meet + prizeLag))
+        }
         // the climb: as the mountain rises
         a = mix(a, climb, step(CityFinale.molarEnd - (reducedMotion ? 0 : 0.4)))
         // the ring: as the camera lifts off the mountain to the portal
         a = mix(a, ring, step(CityFinale.portalOpen))
         return a
+    }
+
+    /// The grand ending's framing at its time `t`: tighter while it visits each city on an upright screen.
+    public static func ending(t: Double, aspect: Double) -> Adjust {
+        t >= CityFinale.Ending.creditsStart && t < CityFinale.Ending.finaleStart ? share(creditsUpright, tallness(aspect)) : .none
+    }
+
+    /// Over those cities on an upright screen: the tooth this much larger and higher, and the city's name higher
+    /// (stage units).
+    public static let credits = (molarGrow: 0.5, molarUp: 0.5, nameUp: 0.26)
+
+    /// That much of a framing.
+    static func share(_ of: Adjust, _ k: Double) -> Adjust {
+        Adjust(zoom: 1 + (of.zoom - 1) * k, lift: of.lift * k)
     }
 
     static func mix(_ a: Adjust, _ b: Adjust, _ k: Double) -> Adjust {
@@ -102,8 +148,8 @@ extension FinaleFraming {
         [2.5, 2.5, 45, 18, 2.2, 5, 18.5, 2.2, 4.6],
         [4.75, 30.5, 45, 17, 2.2, 4.6, 18, 2.2, 4.6],
         [7.0, 53, 45, 18, 2.3, 5.5, 22, 2.4, 5.1],
-        [7.7, 51, 45, 17.5, 2.2, 5.7, 20.5, 2.2, 5],
-        [12.0, 15, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+        [7.7, 51.5, 45, 17.5, 2.2, 5.7, 20.5, 2.2, 5],
+        [12.0, 13, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
         [14.0, 32, 50, 32, 10, 15, 32, 10, 15],
     ]
     /// The hero shot hands over to the shared path between these times.
@@ -172,12 +218,12 @@ extension FinaleFraming {
     public enum HeroSky {
         public static let back = 26.0
         /// A burst's height: this plus its own in the shared show.
-        public static let rise = (wide: 6.0, upright: 13.2)
+        public static let rise = (wide: 6.0, upright: 6.5)
         /// How far to the side of where the camera looks a burst at the skyline's end goes off (drawing units).
-        public static let spread = (wide: 24.0, upright: 12.0)
+        public static let spread = (wide: 24.0, upright: 5.5)
         /// How much larger bursts are drawn, shells that bloom into the emblem again, and how much thicker the sparks.
-        public static let burst = (wide: 2.0, upright: 3.2)
-        public static let shape = (wide: 1.5, upright: 1.5)
+        public static let burst = (wide: 2.0, upright: 1.8)
+        public static let shape = (wide: 1.5, upright: 1.3)
         public static let spark = (wide: 1.5, upright: 2.1)
     }
 
@@ -204,7 +250,7 @@ extension FinaleFraming {
         let t = max(at, emblemTime)
         let center = 32 + (heroLooksAt(t, reducedMotion: reducedMotion) - 32) * heroShare(t, reducedMotion: reducedMotion)
         let offset = launch - center
-        return launch + (5 * tanh(offset / 5) - offset) * CityFinale.smooth01(tall)
+        return launch + (4.2 * tanh(offset / 4.2) - offset) * CityFinale.smooth01(tall)
     }
 
     /// The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`.

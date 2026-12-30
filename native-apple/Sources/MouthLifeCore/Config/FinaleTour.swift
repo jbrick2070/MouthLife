@@ -23,9 +23,11 @@ public enum FinaleTour {
         public let camY: (Double, Double)
         public let lookY: Double
         public let y: Double
+        /// How far the picture moves up round it on a phone held upright, as a share of its height.
+        public let lift: Double
 
         public static func == (a: Stop, b: Stop) -> Bool {
-            a.model == b.model && a.size == b.size && a.radius == b.radius && a.camY == b.camY && a.lookY == b.lookY && a.y == b.y
+            a.model == b.model && a.size == b.size && a.radius == b.radius && a.camY == b.camY && a.lookY == b.lookY && a.y == b.y && a.lift == b.lift
         }
     }
 
@@ -59,6 +61,8 @@ public enum FinaleTour {
     /// The share of a circle over which the camera turns to the landmark, and away from it again.
     public static let turnIn: Double = 0.3
     public static let turnOut: Double = 0.2
+    /// The share of a circle over which the ship comes in from where the circles touch, and goes out to there again.
+    public static let crossing: Double = 0.3
     /// Everything is eased over this many seconds either side.
     public static let ease: Double = 0.45
     /// How far it leans into a turn (degrees).
@@ -66,7 +70,10 @@ public enum FinaleTour {
     /// How bright the sky is as the flight starts and as it ends.
     public static let skyLevel: (Double, Double) = (0.72, 1)
     /// The lens up and down, on a wide screen and on a phone held upright (degrees).
-    public static let fov: (Double, Double) = (50, 71)
+    public static let fov: (Double, Double) = (50, 66)
+    /// On a phone held upright the picture moves up by this share of its height between the landmarks, and by each
+    /// landmark's own `lift` round it: the low ones stood under an empty sky.
+    public static let crossingLift: Double = 0.1
     /// A landmark lights up this long before the camera comes to it.
     public static let lightLead: Double = 2.8
     /// The ship: seconds ahead of the camera, its share of the circle's radius, below the camera, its size, and how low
@@ -160,6 +167,8 @@ public enum FinaleTour {
         var y = 0.0
         var lookY = 0.0
         var reach = 0.0
+        /// How far the picture moves up on a phone held upright, as a share of its height.
+        var lift = 0.0
 
         mutating func add(_ o: Moment, _ w: Double) {
             x += o.x * w
@@ -169,10 +178,13 @@ public enum FinaleTour {
             y += o.y * w
             lookY += o.lookY * w
             reach += o.reach * w
+            lift += o.lift * w
         }
     }
 
-    /// Before easing. `inward`: the share of the circle's radius (the ship flies inside the camera).
+    /// Before easing. `inward`: the share of the circle's radius (the ship flies inside the camera). Where two circles
+    /// touch it is out on the circle itself: that is the only place both have, and staying inside it jumped from one
+    /// circle into the next.
     private static func raw(_ plan: Plan, _ t: Double, inward: Double) -> Moment {
         let n = plan.circles.count
         let along = (t - plan.start) / perStop
@@ -180,7 +192,8 @@ public enum FinaleTour {
         let u = along - Double(i)
         let o = plan.circles[i]
         let turned = o.from + o.way * o.sweep * min(1, u)
-        let r = o.radius * inward
+        let edge = min(i == 0 ? 1 : u / crossing, (1 - u) / crossing)
+        let r = o.radius * mix(1, inward, CityFinale.smooth01(edge))
         let s = sin(turned * rad)
         let c = cos(turned * rad)
         var out = Moment()
@@ -210,6 +223,7 @@ public enum FinaleTour {
         let startLook = i == 0 ? stop.lookY : (stop.camY.0 + stop.lookY) / 2
         out.y = half ? mix(stop.camY.0, stop.camY.1, k) : mix(stop.camY.1, endY, k)
         out.lookY = half ? mix(startLook, stop.lookY, k) : mix(stop.lookY, endLook, k)
+        out.lift = half ? mix(i == 0 ? stop.lift : crossingLift, stop.lift, k) : mix(stop.lift, crossingLift, k)
         return out
     }
 
@@ -217,7 +231,7 @@ public enum FinaleTour {
 
     /// The flight, eased: the mean of moments round about.
     private static func eased(_ plan: Plan, _ t: Double, inward: Double) -> Moment {
-        let steps = 4
+        let steps = 12
         var sum = Moment()
         for k in -steps...steps {
             let w = Double(steps + 1 - abs(k)) / Double((steps + 1) * (steps + 1))
@@ -236,11 +250,14 @@ public enum FinaleTour {
 
     public static func shot(_ plan: Plan, _ t: Double, aspect: Double, reducedMotion: Bool) -> Shot {
         let e = eased(plan, reducedMotion ? still(plan, t) : t, inward: 1)
+        let tall = FinaleFraming.tallness(aspect)
+        let lens = mix(fov.0, fov.1, tall)
+        let drop = e.lift * tall * 2 * tan(lens * rad / 2) * e.reach
         return Shot(
             pos: Vec3(e.x, e.y, e.z),
-            target: Vec3(e.x + e.reach * sin(e.face * rad), e.lookY, e.z + e.reach * cos(e.face * rad)),
+            target: Vec3(e.x + e.reach * sin(e.face * rad), e.lookY - drop, e.z + e.reach * cos(e.face * rad)),
             roll: reducedMotion ? 0 : e.lean,
-            fov: mix(fov.0, fov.1, FinaleFraming.tallness(aspect))
+            fov: lens
         )
     }
 
@@ -289,7 +306,9 @@ public enum FinaleTour {
     public static func shipAt(_ plan: Plan, _ t: Double) -> (pos: Vec3, heading: Double) {
         let now = eased(plan, t + ship.ahead, inward: ship.inward)
         let then = eased(plan, t + ship.ahead + 0.1, inward: ship.inward)
-        return (Vec3(now.x, max(ship.lowest, now.y - ship.below), now.z), atan2(then.x - now.x, then.z - now.z) / rad)
+        // levels off softly over the water
+        let y = ship.lowest + log1p(exp((now.y - ship.below - ship.lowest) * 4)) / 4
+        return (Vec3(now.x, y, now.z), atan2(then.x - now.x, then.z - now.z) / rad)
     }
 
     /// The chord under each landmark, in steps above the city's home note: home, sixth, fourth, fifth.

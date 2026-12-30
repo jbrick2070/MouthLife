@@ -3,16 +3,41 @@ import XCTest
 
 final class FinaleFramingTests: XCTestCase {
     let upright = 393.0 / 852.0
+    /// Tall enough for the whole of an upright framing.
+    let tallest = 0.45
     let phoneSideways = 852.0 / 393.0
     let iPadSideways = 1366.0 / 1024.0
 
-    func testTheShowBeforeTheEmblemKeepsTheSharedFraming() {
-        for aspect in [upright, phoneSideways, iPadSideways] {
+    /// Owner 2026-12-29: "it needs to be more full frame", in every city.
+    func testUprightTheShowFillsTheScreenFromItsFirstShotToItsLast() {
+        func framing(_ t: Double) -> FinaleFraming.Adjust { FinaleFraming.city(t: t, aspect: tallest, reducedMotion: false) }
+        XCTAssertEqual(framing(3), FinaleFraming.waveUpright)
+        XCTAssertEqual(framing(7), FinaleFraming.quietUpright)
+        XCTAssertEqual(framing(11), FinaleFraming.heroUpright)
+        XCTAssertEqual(framing(15), FinaleFraming.signUpright)
+        XCTAssertEqual(framing(17), FinaleFraming.signUpright)
+        XCTAssertEqual(framing(20), FinaleFraming.prizeUpright)
+        // less of it on a tablet, which has less height to fill
+        let tablet = FinaleFraming.city(t: 11, aspect: 0.75, reducedMotion: false).zoom
+        XCTAssertGreaterThan(tablet, 1.2)
+        XCTAssertLessThan(tablet, FinaleFraming.city(t: 11, aspect: upright, reducedMotion: false).zoom)
+    }
+
+    func testSidewaysTheShowBeforeTheEmblemKeepsTheSharedFraming() {
+        for aspect in [phoneSideways, iPadSideways] {
             for t in stride(from: 0.0, through: 13.4, by: 0.7) {
                 XCTAssertEqual(FinaleFraming.city(t: t, aspect: aspect, reducedMotion: false), .none, "t \(t) aspect \(aspect)")
                 XCTAssertEqual(FinaleFraming.city(t: t, aspect: aspect, reducedMotion: true), .none)
             }
         }
+    }
+
+    func testUprightEachCityOfTheGrandEndingFillsTheScreen() {
+        typealias E = CityFinale.Ending
+        XCTAssertEqual(FinaleFraming.ending(t: E.creditsStart, aspect: tallest), FinaleFraming.creditsUpright)
+        XCTAssertEqual(FinaleFraming.ending(t: E.finaleStart - 0.01, aspect: tallest), FinaleFraming.creditsUpright)
+        for t in [0, E.creditsStart - 0.01, E.finaleStart, 70] { XCTAssertEqual(FinaleFraming.ending(t: t, aspect: tallest), .none) }
+        for aspect in [phoneSideways, iPadSideways] { XCTAssertEqual(FinaleFraming.ending(t: 30, aspect: aspect), .none) }
     }
 
     func testUprightTheClimbAndTheRingFillTheScreen() {
@@ -21,8 +46,6 @@ final class FinaleFramingTests: XCTestCase {
         XCTAssertEqual(climb.lift, FinaleFraming.climbUpright.lift, accuracy: 1e-9)
         let ring = FinaleFraming.city(t: 28, aspect: upright, reducedMotion: false)
         XCTAssertEqual(ring, FinaleFraming.ringUpright)
-        // the emblem and the prize are untouched upright
-        XCTAssertEqual(FinaleFraming.city(t: 17, aspect: upright, reducedMotion: false), .none)
     }
 
     func testSidewaysPhoneLiftsThePrizeAndTightensTheRingOnly() {
@@ -48,13 +71,14 @@ final class FinaleFramingTests: XCTestCase {
 
     func testUnderReduceMotionTheFramingCutsWithTheShow() {
         // no easing: whole steps only, at the times the show changes
-        XCTAssertEqual(FinaleFraming.city(t: CityFinale.molarEnd - 0.01, aspect: upright, reducedMotion: true), .none)
+        XCTAssertEqual(FinaleFraming.city(t: CityFinale.molarEnd - 0.01, aspect: tallest, reducedMotion: true), FinaleFraming.prizeUpright)
         XCTAssertEqual(FinaleFraming.city(t: CityFinale.molarEnd, aspect: upright, reducedMotion: true), FinaleFraming.climbUpright)
         XCTAssertEqual(FinaleFraming.city(t: CityFinale.portalOpen, aspect: upright, reducedMotion: true), FinaleFraming.ringUpright)
         XCTAssertEqual(FinaleFraming.city(t: CityFinale.showEnd, aspect: phoneSideways, reducedMotion: true), FinaleFraming.prizeWide)
         for t in stride(from: 0.0, through: 30.0, by: 0.05) {
-            let a = FinaleFraming.city(t: t, aspect: upright, reducedMotion: true)
-            XCTAssertTrue([FinaleFraming.Adjust.none, FinaleFraming.climbUpright, FinaleFraming.ringUpright].contains(a), "in-between framing at \(t)")
+            let a = FinaleFraming.city(t: t, aspect: tallest, reducedMotion: true)
+            let whole = [FinaleFraming.quietUpright, FinaleFraming.heroUpright, FinaleFraming.signUpright, FinaleFraming.prizeUpright, FinaleFraming.climbUpright, FinaleFraming.ringUpright]
+            XCTAssertTrue(whole.contains(a), "in-between framing at \(t)")
         }
     }
 
@@ -129,10 +153,10 @@ final class FinaleFramingTests: XCTestCase {
         func center(_ t: Double, still: Bool) -> Double {
             FinaleFraming.heroSkyX(x, at: 9.85, tall: tall, reducedMotion: still, emblemTime: t)
         }
-        XCTAssertEqual(center(11, still: false), 25.337254282758067, accuracy: 1e-8)
+        XCTAssertEqual(center(11, still: false), 22.868472913576767, accuracy: 1e-8)
         XCTAssertEqual(center(10.24, still: true), center(11, still: true))
-        XCTAssertEqual(center(11, still: true), 27.002661780706575, accuracy: 1e-8)
-        XCTAssertEqual(center(11.81, still: true), 46.95606885673975, accuracy: 1e-8)
+        XCTAssertEqual(center(11, still: true), 27.78195905047893, accuracy: 1e-8)
+        XCTAssertEqual(center(11.81, still: true), 47.75180214602303, accuracy: 1e-8)
         XCTAssertEqual(center(11.81, still: true), center(12.1, still: true))
         XCTAssertEqual(FinaleFraming.heroSkyX(x, at: 9.85, tall: 0, reducedMotion: false, emblemTime: 11),
                        FinaleFraming.heroSkyX(x, at: 9.85, tall: 0, reducedMotion: false))
@@ -143,7 +167,7 @@ final class FinaleFramingTests: XCTestCase {
             for at in [8.5, 10.0, 12.0] {
                 let x = FinaleFraming.heroLooksAt(at, reducedMotion: false)
                 for over in [0.0, 32.0, 64.0] {
-                    XCTAssertLessThanOrEqual(abs(FinaleFraming.heroSkyX(over, at: at, tall: tall, reducedMotion: false) - x), (tall > 0 ? 12 : 24) + 1e-9)
+                    XCTAssertLessThanOrEqual(abs(FinaleFraming.heroSkyX(over, at: at, tall: tall, reducedMotion: false) - x), (tall > 0 ? 5.5 : 24) + 1e-9)
                 }
                 let city = Finale3D.skylineWorld(x, 0, 0)
                 let burst = FinaleFraming.heroSkyAt(32, 12, at: at, tall: tall, reducedMotion: false)

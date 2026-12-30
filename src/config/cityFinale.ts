@@ -379,6 +379,16 @@ export function finaleHelloBack(t: number, reducedMotion: boolean): number {
   return nod;
 }
 
+/** The coin and the ship bob as they hang there: gently from the moment they meet, not with a jump. */
+function finaleBob(t: number): number {
+  return 0.015 * Math.sin((Math.PI * 2 * t) / 1.1) * smooth01((t - FINALE_TIMES.meet) / 0.5);
+}
+
+/** 0 while something else moves the ship (between `from` and `to`), 1 clear of it, eased. */
+function bobRests(t: number, from: number, to: number): number {
+  return smooth01((t < from ? from - t : t - to) / 0.3);
+}
+
 /**
  * The probe's path. `climbTo` is the ledge it climbs to (the city's campaign index); with
  * `summit` it goes on to the top of the mountain (the city that completes the set).
@@ -417,7 +427,7 @@ export function finaleProbe(t: number, reducedMotion: boolean, climbTo = 0, summ
     const s = easeOutCubic((t - T.gatherEnd) / (T.meet - T.gatherEnd));
     return { space: 'stage', x: 0, y: lerp(-1.4, 0, s), alpha: 1 };
   }
-  const bob = 0.015 * Math.sin((Math.PI * 2 * t) / 1.1);
+  const bob = finaleBob(t);
   if (t < T.prizeEnd) return { space: 'stage', x: 0, y: bob, alpha: 1 };
   if (t < T.molarEnd) {
     const s = smooth01((t - T.prizeEnd) / 0.8);
@@ -435,7 +445,7 @@ export function finaleProbe(t: number, reducedMotion: boolean, climbTo = 0, summ
     if (time < T.climbHop) {
       const s = (time - hopStart) / 0.8;
       const e = smooth01(s);
-      return { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) + 0.22 * Math.sin(Math.PI * s) };
+      return { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) + 0.88 * e * (1 - e) };
     }
     const summitStart = T.summitHop - 0.8;
     if (!summit || time < summitStart) return to;
@@ -443,14 +453,15 @@ export function finaleProbe(t: number, reducedMotion: boolean, climbTo = 0, summ
     if (time < T.summitHop) {
       const s = (time - summitStart) / 0.8;
       const e = smooth01(s);
-      return { x: lerp(to.x, top.x, e), y: lerp(to.y, top.y, e) + 0.22 * Math.sin(Math.PI * s) };
+      return { x: lerp(to.x, top.x, e), y: lerp(to.y, top.y, e) + 0.88 * e * (1 - e) };
     }
     return top;
   };
   if (t < T.portalLift) {
     const p = climbAt(t);
-    const hopping = (t >= T.climbHop - 0.8 && t < T.climbHop) || (summit && t >= T.summitHop - 0.8 && t < T.summitHop);
-    return { space: 'stage', x: p.x, y: p.y + (hopping ? 0 : bob), alpha: 1 };
+    // not while it hops from ledge to ledge, nor as it lifts off
+    const rests = bobRests(t, T.climbHop - 0.8, T.climbHop) * (summit ? bobRests(t, T.summitHop - 0.8, T.summitHop) : 1) * bobRests(t, T.portalLift, T.portalLift);
+    return { space: 'stage', x: p.x, y: p.y + bob * rests, alpha: 1 };
   }
   // up into the wormhole's ring of teeth, then in through it as the camera dives after it
   const start = climbAt(T.portalLift);
@@ -605,7 +616,7 @@ export function finalePiece(t: number, slotIndex: number, reducedMotion: boolean
       alpha: 1,
     };
   }
-  const bob = 0.015 * Math.sin((Math.PI * 2 * t) / 1.1);
+  const bob = finaleBob(t);
   if (t < T.prizeEnd) {
     const flare = Math.exp(-(t - T.meet) / 0.18);
     return { visible: true, x: PIECE_HELD.x, y: PIECE_HELD.y + bob, scale: 1 + 0.25 * flare, spin: 0, glow: 1 + 0.6 * flare, alpha: 1 };

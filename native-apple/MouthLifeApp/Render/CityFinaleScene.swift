@@ -241,8 +241,10 @@ enum FinaleLook {
         let half = lens.tanHalf * depth
         let k = (min(lens.w, lens.h) / lens.h) * half
         // a little higher than its stage spot, so its roots clear the credit's words below it
-        let lifted = y + 0.25 * scale / 0.34
-        return (lens.pos + lens.forward * depth + lens.right * (x * k) + lens.up * (lifted * k), scale * k)
+        // (on an upright screen higher still and larger: the picture above it was empty)
+        let tall = FinaleFraming.tallness(lens.w / lens.h)
+        let lifted = y + 0.25 * scale / 0.34 + FinaleFraming.credits.molarUp * tall
+        return (lens.pos + lens.forward * depth + lens.right * (x * k) + lens.up * (lifted * k), scale * k * (1 + FinaleFraming.credits.molarGrow * tall))
     }
 }
 
@@ -2983,11 +2985,18 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         probe.simdPosition = SIMD3<Float>(Float(now.x), Float(now.y), Float(now.z))
         probe.simdScale = SIMD3<Float>(repeating: p.space == .city ? 1.5 : 0.62)
         // face the way it is flying: nose along +x going right, -x going left, toward you hovering
-        let before = CityFinale.probe(t - 0.15, reducedMotion: reducedMotion, climbTo: worldIndex, summit: atTop)
+        // (the mean of the last moments: turned by each one alone it snapped round where it stops and starts)
         var s = 0.0
-        if before.space == p.space && !reducedMotion {
-            let prev = Self.probeWorld(before, at: t - 0.15, mountainDy: mountainDy)
-            s = max(-1, min(1, (now.x - prev.x) / (p.space == .city ? 1.6 : 0.5)))
+        if !reducedMotion {
+            let count = 7
+            for k in 0..<count {
+                let at = t - Double(k) * 0.06
+                let here = CityFinale.probe(at, reducedMotion: false, climbTo: worldIndex, summit: atTop)
+                let before = CityFinale.probe(at - 0.15, reducedMotion: false, climbTo: worldIndex, summit: atTop)
+                guard here.space == p.space, before.space == p.space else { continue }
+                let went = Self.probeWorld(here, at: at, mountainDy: mountainDy).x - Self.probeWorld(before, at: at - 0.15, mountainDy: mountainDy).x
+                s += max(-1, min(1, went / (p.space == .city ? 1.6 : 0.5))) / Double(count)
+            }
         }
         if let craft = probeRig?.rootNode {
             // a nod hello at the wormhole's ring of teeth (its tiny double in the next city nods back)
@@ -3244,7 +3253,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         typealias E = CityFinale.Ending
         hideStage()
         let credit = CityFinale.endingCredit(t)
-        let lens = setCamera(Finale3D.endingCamera(t, reducedMotion: reducedMotion), w: w, h: h)
+        let lens = setCamera(Finale3D.endingCamera(t, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.ending(t: t, aspect: w / max(1, h)))
         lastLens = lens
         prepareCredits(t, credit)
         if credit.index >= 0 {
@@ -3751,7 +3760,7 @@ extension FinalePainter {
 
     private func drawEnding3DOverlay(_ ctx: inout GraphicsContext, t: Double) {
         typealias E = CityFinale.Ending
-        let lens = FinaleLens(Finale3D.endingCamera(t, reducedMotion: rm), width: w, height: h)
+        let lens = FinaleLens(Finale3D.endingCamera(t, reducedMotion: rm), width: w, height: h, framing: FinaleFraming.ending(t: t, aspect: w / max(1, h)))
         var glow = ctx
         glow.blendMode = .plusLighter
         let credit = CityFinale.endingCredit(t)

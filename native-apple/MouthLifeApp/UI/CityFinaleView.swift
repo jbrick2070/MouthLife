@@ -608,6 +608,11 @@ public struct CityFinaleView: View {
         clock.begin()
     }
 
+    /// How much higher a city's name stands in the grand ending on an upright screen, under its larger tooth (3D only).
+    private func creditUp(_ size: CGSize) -> Double {
+        stage == nil ? 0 : FinaleFraming.credits.nameUp * FinaleFraming.tallness(Double(size.width / max(1, size.height)))
+    }
+
     /// A finger lands on the show. On the GPU stardust (the ending, once the tooth's swarm has
     /// gathered, within the touch gate of the tooth: StardustSim.touchRay, the web's rule) it is
     /// handed to the render thread through the scene's mailbox until it lifts. In the last scene a
@@ -618,7 +623,10 @@ public struct CityFinaleView: View {
         let e = clock.time(at: Date()) - clock.cityLength
         guard request.kind != .city, !request.reducedMotion else { return }
         let size = clock.sceneClock.now().size
-        let lens = FinaleLens(Finale3D.endingCamera(e, reducedMotion: false), width: Double(size.width), height: Double(size.height))
+        let lens = FinaleLens(
+            Finale3D.endingCamera(e, reducedMotion: false), width: Double(size.width), height: Double(size.height),
+            framing: FinaleFraming.ending(t: e, aspect: Double(size.width / max(1, size.height)))
+        )
         let place = CityFinale.endingMolarPlace(e, reducedMotion: false)
         var pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: e, faceTilt: FinaleLook.faceTilt(e, allGold: true), turn: true, reducedMotion: false)
         var tick = false
@@ -740,12 +748,13 @@ public struct CityFinaleView: View {
                             .multilineTextAlignment(.center)
                         Text(verbatim: c.hostName + " • " + L10n.t(c.hostRole))
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(Color(red: 0.89, green: 0.91, blue: 0.94))
                     }
                     .frame(width: lineWidth)
                     .shadow(color: .black.opacity(0.7), radius: 10, y: 2)
                     // just under the molar and its swarm (on a tall phone that is lower than 30% down)
-                    .padding(.top, max(size.height * 0.3, painter.sy(CityFinale.endingCreditTop) + 8))
+                    .padding(.top, max(size.height * 0.3, painter.sy(CityFinale.endingCreditTop + creditUp(size)) + 8))
                     .opacity(credit.alpha)
                     .allowsHitTesting(false)
                 }

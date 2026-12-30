@@ -446,6 +446,16 @@ public enum CityFinale {
         probeWaveY + 0.5 * sin((Double.pi * 2 * (t - riseEnd)) / 1.6)
     }
 
+    /// The coin and the ship bob as they hang there: gently from the moment they meet, not with a jump.
+    static func bob(_ t: Double) -> Double {
+        0.015 * sin((Double.pi * 2 * t) / 1.1) * smooth01((t - meet) / 0.5)
+    }
+
+    /// 0 while something else moves the ship (between `from` and `to`), 1 clear of it, eased.
+    private static func bobRests(_ t: Double, _ from: Double, _ to: Double) -> Double {
+        smooth01((t < from ? from - t : t - to) / 0.3)
+    }
+
     /// The probe's path. `climbTo` is the ledge it climbs to (the city's campaign index); with
     /// `summit` it goes on to the top of the mountain.
     public static func probe(_ t: Double, reducedMotion: Bool, climbTo: Int = 0, summit: Bool = false) -> Probe {
@@ -482,7 +492,7 @@ public enum CityFinale {
             let s = easeOutCubic((t - gatherEnd) / (meet - gatherEnd))
             return Probe(space: .stage, x: 0, y: lerp(-1.4, 0, s), alpha: 1)
         }
-        let bob = 0.015 * sin((Double.pi * 2 * t) / 1.1)
+        let bob = Self.bob(t)
         if t < prizeEnd { return Probe(space: .stage, x: 0, y: bob, alpha: 1) }
         if t < molarEnd {
             let s = smooth01((t - prizeEnd) / 0.8)
@@ -500,7 +510,7 @@ public enum CityFinale {
             if time < climbHop {
                 let s = (time - hopStart) / 0.8
                 let e = smooth01(s)
-                return FinalePoint(x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) + 0.22 * sin(Double.pi * s))
+                return FinalePoint(x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) + 0.88 * e * (1 - e))
             }
             let summitStart = summitHop - 0.8
             if !summit || time < summitStart { return to }
@@ -508,14 +518,15 @@ public enum CityFinale {
             if time < summitHop {
                 let s = (time - summitStart) / 0.8
                 let e = smooth01(s)
-                return FinalePoint(x: lerp(to.x, top.x, e), y: lerp(to.y, top.y, e) + 0.22 * sin(Double.pi * s))
+                return FinalePoint(x: lerp(to.x, top.x, e), y: lerp(to.y, top.y, e) + 0.88 * e * (1 - e))
             }
             return top
         }
         if t < portalLift {
             let p = climbAt(t)
-            let hopping = (t >= climbHop - 0.8 && t < climbHop) || (summit && t >= summitHop - 0.8 && t < summitHop)
-            return Probe(space: .stage, x: p.x, y: p.y + (hopping ? 0 : bob), alpha: 1)
+            // not while it hops from ledge to ledge, nor as it lifts off
+            let rests = bobRests(t, climbHop - 0.8, climbHop) * (summit ? bobRests(t, summitHop - 0.8, summitHop) : 1) * bobRests(t, portalLift, portalLift)
+            return Probe(space: .stage, x: p.x, y: p.y + bob * rests, alpha: 1)
         }
         // up into the wormhole's ring of teeth, then in through it as the camera dives after it
         let start = climbAt(portalLift)
@@ -674,7 +685,7 @@ public enum CityFinale {
                 alpha: 1
             )
         }
-        let bob = 0.015 * sin((Double.pi * 2 * t) / 1.1)
+        let bob = Self.bob(t)
         if t < prizeEnd {
             let flare = exp(-(t - meet) / 0.18)
             return Piece(visible: true, x: pieceHeld.x, y: pieceHeld.y + bob, scale: 1 + 0.25 * flare, spin: 0, glow: 1 + 0.6 * flare, alpha: 1)

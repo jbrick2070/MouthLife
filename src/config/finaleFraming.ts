@@ -12,7 +12,7 @@
  * tests/finaleFraming.test.ts reads the numbers out of the Swift file and compares. Pure functions, no
  * three.js; FinaleStage3D.ts draws with them. The grand ending and its credits keep the shared framing.
  */
-import { FINALE_TIMES, smooth01 } from './cityFinale';
+import { ENDING_TIMES, FINALE_TIMES, smooth01 } from './cityFinale';
 import { EMBLEM_WORLD, coinFormWorld, skylineWorld, type CameraShot, type EmblemInstance, type Vec3 } from './finale3d';
 import type { SkylinePiece } from './citySkylineGeometry';
 
@@ -28,6 +28,19 @@ export interface FramingAdjust {
 export const FRAMING = {
   none: { zoom: 1, lift: 0 },
   /**
+   * The flight along the city until its sign goes up, upright: the city stood in the bottom third under an empty sky
+   * (owner 2026-12-29: "it needs to be more full frame"). Its buildings fill the middle, the fireworks the sky over them.
+   */
+  heroUpright: { zoom: 1.7, lift: 0.18 },
+  /** Before that, where no flight opens the show: the ship lights the city from over its roofs, and both are in the picture. */
+  waveUpright: { zoom: 1.2, lift: 0.1 },
+  /** ...closer still until the fireworks start (`SKY_OPENS`): there is nothing in the sky before them. */
+  quietUpright: { zoom: 2.2, lift: 0.3 },
+  /** The sign and the coin, upright: across most of the width, a little above the middle. */
+  signUpright: { zoom: 1.4, lift: 0.17 },
+  /** The prize the coin lands on, upright: it is wide already, so only higher. */
+  prizeUpright: { zoom: 1.04, lift: 0.17 },
+  /**
    * The climb (the mountain rises from `molarEnd`): upright, a little tighter and the picture lifted so the
    * summit sits about a quarter of the way down instead of 42%. Tighter than this and the lowest ledges'
    * medals are cut by the sides of the screen.
@@ -39,6 +52,8 @@ export const FRAMING = {
   ringWide: { zoom: 1.7, lift: 0 },
   /** The ring on other sideways screens (a tablet, a computer). */
   ringSideways: { zoom: 1.45, lift: 0 },
+  /** The grand ending's visit to each city, upright: the city larger and higher, under the finished tooth. */
+  creditsUpright: { zoom: 1.7, lift: 0.1 },
   /**
    * A phone held sideways during the emblem and the prize (14-19.5 s): the city stood half under the
    * bottom edge, so the picture moves up by about two world units.
@@ -50,6 +65,18 @@ export const FRAMING = {
 export const FRAMING_EASE = 0.8;
 /** With motion the climb's framing starts this long before the mountain rises. */
 const CLIMB_LEAD = 0.4;
+
+/** The ship has lit the city and leaves the picture between these show times. */
+export const SHIP_LEAVES = [5.2, 6.6] as const;
+/** The first fireworks burst between these show times. */
+export const SKY_OPENS = [8, 9.2] as const;
+/** The coin is seen whole before the prize comes in under it. */
+export const PRIZE_LAG = 0.3;
+
+/** That much of a framing. */
+function share(of: Readonly<FramingAdjust>, k: number): FramingAdjust {
+  return { zoom: 1 + (of.zoom - 1) * k, lift: of.lift * k };
+}
 
 /** Moves `out` towards `to` by `k`; a whole step lands exactly on `to`. */
 function mixInto(out: FramingAdjust, to: FramingAdjust, k: number): void {
@@ -72,16 +99,37 @@ export function cityFraming(t: number, aspect: number, reducedMotion: boolean, o
   // at that time instead, as the still shots do.
   const step = (at: number): number => (reducedMotion ? (t >= at ? 1 : 0) : smooth01((t - at) / FRAMING_EASE));
   const climbIn = step(T.molarEnd - (reducedMotion ? 0 : CLIMB_LEAD));
+  const opens = reducedMotion ? (t >= SKY_OPENS[0] ? 1 : 0) : smooth01((t - SKY_OPENS[0]) / (SKY_OPENS[1] - SKY_OPENS[0]));
+  const tall = tallness(aspect);
   out.zoom = FRAMING.none.zoom;
   out.lift = FRAMING.none.lift;
+  if (tall > 0) {
+    mixInto(out, share(FRAMING.waveUpright, tall), 1);
+    // (under Reduce Motion there is no ship)
+    mixInto(out, share(FRAMING.quietUpright, tall), reducedMotion ? 1 : smooth01((t - SHIP_LEAVES[0]) / (SHIP_LEAVES[1] - SHIP_LEAVES[0])));
+    mixInto(out, share(FRAMING.heroUpright, tall), opens);
+  }
   // the prize framing: from the emblem rocket's climb to the molar (with motion it hands over to the climb)
-  mixInto(out, wide ? FRAMING.prizeWide : FRAMING.none, step(T.showEnd) * (1 - climbIn));
+  if (wide) mixInto(out, FRAMING.prizeWide, step(T.showEnd) * (1 - climbIn));
+  if (tall > 0) {
+    mixInto(out, share(FRAMING.signUpright, tall), step(T.showEnd));
+    mixInto(out, share(FRAMING.prizeUpright, tall), step(T.meet + PRIZE_LAG));
+  }
   // the climb: as the mountain rises
   mixInto(out, upright ? FRAMING.climbUpright : FRAMING.none, climbIn);
   // the ring: as the camera lifts off the mountain to the portal
   mixInto(out, upright ? FRAMING.ringUpright : wide ? FRAMING.ringWide : FRAMING.ringSideways, step(T.portalOpen));
   return out;
 }
+
+/** The grand ending's framing at its time `t`: tighter while it visits each city on an upright screen. */
+export function endingFraming(t: number, aspect: number): FramingAdjust {
+  const E = ENDING_TIMES;
+  return t >= E.creditsStart && t < E.finaleStart ? share(FRAMING.creditsUpright, tallness(aspect)) : FRAMING.none;
+}
+
+/** Over those cities on an upright screen: the tooth this much larger and higher, and the city's name higher (stage units). */
+export const CREDITS_UPRIGHT = { molarGrow: 0.5, molarUp: 0.5, nameUp: 0.26 } as const;
 
 // ------------------------------------------------------------------ the lens
 
@@ -173,8 +221,8 @@ export const HERO_KEYS: readonly (readonly number[])[] = [
   [2.5, 2.5, 45, 18, 2.2, 5, 18.5, 2.2, 4.6],
   [4.75, 30.5, 45, 17, 2.2, 4.6, 18, 2.2, 4.6],
   [7.0, 53, 45, 18, 2.3, 5.5, 22, 2.4, 5.1],
-  [7.7, 51, 45, 17.5, 2.2, 5.7, 20.5, 2.2, 5],
-  [12.0, 15, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+  [7.7, 51.5, 45, 17.5, 2.2, 5.7, 20.5, 2.2, 5],
+  [12.0, 13, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
   [14.0, 32, 50, 32, 10, 15, 32, 10, 15],
 ];
 /** The hero shot hands over to the shared path between these times. */
@@ -247,12 +295,12 @@ export function heroShot(shot: CameraShot, t: number, aspect: number, reducedMot
 export const HERO_SKY = {
   back: 26,
   /** A burst's height: this plus its own in the shared show. */
-  rise: [6, 13.2],
+  rise: [6, 6.5],
   /** How far to the side of where the camera looks a burst at the skyline's end goes off (drawing units). */
-  spread: [24, 12],
+  spread: [24, 5.5],
   /** How much larger bursts are drawn, shells that bloom into the emblem again, and how much thicker the sparks. */
-  burst: [2, 3.2],
-  shape: [1.5, 1.5],
+  burst: [2, 1.8],
+  shape: [1.5, 1.3],
   spark: [1.5, 2.1],
 } as const;
 
@@ -271,7 +319,7 @@ export function heroSkyX(x: number, at: number, tall: number, reducedMotion: boo
   const t = Math.max(at, emblemTime);
   const center = 32 + (heroLooksAt(t, reducedMotion) - 32) * heroShare(t, reducedMotion);
   const offset = launch - center;
-  return launch + (5 * Math.tanh(offset / 5) - offset) * smooth01(tall);
+  return launch + (4.2 * Math.tanh(offset / 4.2) - offset) * smooth01(tall);
 }
 
 /** The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`. */

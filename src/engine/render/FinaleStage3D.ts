@@ -105,6 +105,8 @@ import {
   heroSkyAt,
   heroSkyX,
   rocketTo,
+  CREDITS_UPRIGHT,
+  endingFraming,
   tallness,
   type FinaleLens,
   type FramingAdjust,
@@ -2883,11 +2885,16 @@ export class FinaleStage3D {
     // Face the way it is flying: nose along +x going right, -x going left, toward the viewer
     // while it hovers; lean into the turn a little.
     const atTop = this.climb.left === 0;
-    const before = finaleProbe(t - 0.15, this.reducedMotion, this.worldIndex, atTop);
+    // (the mean of the last moments: turned by each one alone it snapped round where it stops and starts)
     let s = 0;
-    if (before.space === p.space && !this.reducedMotion) {
-      const prev = where(before, t - 0.15);
-      s = Math.max(-1, Math.min(1, (now[0] - prev[0]) / (p.space === 'city' ? 1.6 : 0.5)));
+    const count = 7;
+    for (let k = 0; k < count && !this.reducedMotion; k++) {
+      const at = t - k * 0.06;
+      const here = finaleProbe(at, false, this.worldIndex, atTop);
+      const before = finaleProbe(at - 0.15, false, this.worldIndex, atTop);
+      if (here.space !== p.space || before.space !== p.space) continue;
+      const went = where(here, at)[0] - where(before, at - 0.15)[0];
+      s += Math.max(-1, Math.min(1, went / (p.space === 'city' ? 1.6 : 0.5))) / count;
     }
     const craft = this.probe.getObjectByName('craft');
     if (craft) {
@@ -3379,7 +3386,7 @@ export class FinaleStage3D {
     this.gpuOn = this.gpuPart('ending') !== null && !this.gpuLatched;
     const credit = endingCredit(t);
     this.prepareCredits(t, credit);
-    this.setCamera(endingCamera3D(t, this.reducedMotion), w, h);
+    this.setCamera(endingCamera3D(t, this.reducedMotion), w, h, endingFraming(t, w / Math.max(1, h)));
     this.sparks.begin();
     this.streaks.begin();
     if (credit.index >= 0) {
@@ -3453,10 +3460,12 @@ export class FinaleStage3D {
       const half = Math.tan((this.camera.fov * Math.PI) / 360) * depth;
       const k = (Math.min(w, h) / Math.max(1, h)) * half;
       // a little higher than its stage spot, so its roots clear the credit's words below it
-      this.tmpP.set(place.x * k, (place.y + 0.25 * place.scale / 0.34) * k, -depth);
+      // (on an upright screen higher still and larger: the picture above it was empty)
+      const tall = tallness(w / Math.max(1, h));
+      this.tmpP.set(place.x * k, (place.y + 0.25 * place.scale / 0.34 + CREDITS_UPRIGHT.molarUp * tall) * k, -depth);
       this.camera.localToWorld(this.tmpP);
       this.molar.position.copy(this.tmpP);
-      this.molar.scale.setScalar(place.scale * k);
+      this.molar.scale.setScalar(place.scale * k * (1 + CREDITS_UPRIGHT.molarGrow * tall));
     }
     // the pieces in flight
     for (let i = 0; i < CAMPAIGN_PIECES; i++) {

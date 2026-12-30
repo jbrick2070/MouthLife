@@ -102,14 +102,14 @@ public enum CitySkylineArt {
 
     public static func expectedFinale(forHost hostId: String) -> FinaleExpected? {
         switch hostId {
-        case "accra": return FinaleExpected(voice: "pluck", tonic: 55, show: "balloons", hostSide: "left", bursts: 6, notes: 155, checksum: 5417.331, reducedChecksum: 4615.739)
-        case "geyser_reef": return FinaleExpected(voice: "marimba", tonic: 65, show: "fireworks", hostSide: "left", bursts: 7, notes: 158, checksum: 5480.589, reducedChecksum: 4678.885)
-        case "lantern_canals": return FinaleExpected(voice: "pluck", tonic: 60, show: "beads", hostSide: "right", bursts: 6, notes: 148, checksum: 5205.297, reducedChecksum: 4400.511)
-        case "new_orleans": return FinaleExpected(voice: "reed", tonic: 58, show: "beads", hostSide: "left", bursts: 6, notes: 148, checksum: 5560.338, reducedChecksum: 4755.575)
-        case "orbit_aurora": return FinaleExpected(voice: "bell", tonic: 62, show: "meteors", hostSide: "right", bursts: 6, notes: 155, checksum: 5250.142, reducedChecksum: 4449.425)
-        case "prism_vault": return FinaleExpected(voice: "celesta", tonic: 67, show: "meteors", hostSide: "left", bursts: 6, notes: 155, checksum: 5093.502, reducedChecksum: 4292.718)
-        case "tokyo": return FinaleExpected(voice: "celesta", tonic: 64, show: "neon", hostSide: "left", bursts: 7, notes: 150, checksum: 5593.97, reducedChecksum: 4788.076)
-        case "toronto": return FinaleExpected(voice: "rhodes", tonic: 60, show: "fireworks", hostSide: "left", bursts: 9, notes: 164, checksum: 6217.137, reducedChecksum: 5391.854)
+        case "accra": return FinaleExpected(voice: "pluck", tonic: 55, show: "balloons", hostSide: "left", bursts: 6, notes: 155, checksum: 5417.267, reducedChecksum: 4615.739)
+        case "geyser_reef": return FinaleExpected(voice: "marimba", tonic: 65, show: "fireworks", hostSide: "left", bursts: 7, notes: 158, checksum: 5480.525, reducedChecksum: 4678.885)
+        case "lantern_canals": return FinaleExpected(voice: "pluck", tonic: 60, show: "beads", hostSide: "right", bursts: 6, notes: 148, checksum: 5205.232, reducedChecksum: 4400.511)
+        case "new_orleans": return FinaleExpected(voice: "reed", tonic: 58, show: "beads", hostSide: "left", bursts: 6, notes: 148, checksum: 5560.274, reducedChecksum: 4755.575)
+        case "orbit_aurora": return FinaleExpected(voice: "bell", tonic: 62, show: "meteors", hostSide: "right", bursts: 6, notes: 155, checksum: 5250.02, reducedChecksum: 4449.425)
+        case "prism_vault": return FinaleExpected(voice: "celesta", tonic: 67, show: "meteors", hostSide: "left", bursts: 6, notes: 155, checksum: 5093.38, reducedChecksum: 4292.718)
+        case "tokyo": return FinaleExpected(voice: "celesta", tonic: 64, show: "neon", hostSide: "left", bursts: 7, notes: 150, checksum: 5593.905, reducedChecksum: 4788.076)
+        case "toronto": return FinaleExpected(voice: "rhodes", tonic: 60, show: "fireworks", hostSide: "left", bursts: 9, notes: 164, checksum: 6217.072, reducedChecksum: 5391.854)
         default: return nil
         }
     }
