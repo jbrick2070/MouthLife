@@ -36,7 +36,8 @@ import { loadHostPortraits } from './hostPortraits';
 import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
-import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
+import { inTime } from '../stage/inTime';
+import { acquireRideKit, GRAND_RIDE, releaseRideKit, type SharedRideKit } from './rideKit';
 import { arrivalOf, disposeRidePictures, loadRidePictures } from './ridePictures';
 import type { RideSky } from './rideSky';
 import { RideWorld } from './RideWorld';
@@ -47,6 +48,8 @@ const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1
 
 /** Bounded wait for a finale recording during the curtain (matches flat src/main.ts). */
 const FINALE_TRACK_WAIT_MS = 1500;
+/** A city's models are the flight itself, so a slow line gets time; one that stalls opens the report instead. */
+const RIDE_KIT_WAIT_MS = 45_000;
 
 export type FinaleSessionStage = 'idle' | 'curtain' | 'playing' | 'sanctuary';
 
@@ -319,10 +322,17 @@ export class FinaleSession {
       const hostId = this.worldIndex >= 0 ? QUEST_FLIGHT_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
       const build = async (name: string) => {
         const loading = loadRidePictures(this.kind === 'none' ? null : arrivalOf(name));
-        const kit = await acquireRideKit(name).catch((err: unknown) => {
+        let kit: SharedRideKit | null;
+        try {
+          kit = await inTime(acquireRideKit(name), RIDE_KIT_WAIT_MS);
+          if (!kit) {
+            releaseRideKit(name);
+            throw new Error(`ride: the models for ${name} are late`);
+          }
+        } catch (err) {
           void loading.then(disposeRidePictures);
           throw err;
-        });
+        }
         const pictures = await loading;
         if (gen !== this.gen) {
           disposeRidePictures(pictures);

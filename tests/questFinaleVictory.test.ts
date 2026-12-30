@@ -883,6 +883,40 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     expect(rideKitMock.releases).toBe(rideKitMock.acquires);
     errSpy.mockRestore();
   });
+
+  it('opens the report when the models of an ending stall, after giving a slow line time', async () => {
+    const { session, report } = makeHarness();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    try {
+      rideKitMock.acquires = 0;
+      rideKitMock.releases = 0;
+      const stalled = { resolve: () => undefined, reject: () => undefined };
+      rideKitMock.deferred = stalled;
+      const frame = { dt: 1, presenting: true, viewer: { x: 0, y: 1.4, z: 0, yaw: 0 }, bHeld: false, xHeld: false, aHeld: false, ray: null };
+      session.begin({ report, finishes: ['pristine', 'pristine', 'pristine', 'pristine', 'pristine'] });
+      for (let sec = 0; sec < 30; sec++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        session.step(frame);
+      }
+      expect(session.stage).toBe('curtain');
+      for (let sec = 0; sec < 20; sec++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        session.step(frame);
+      }
+      expect(session.stage).toBe('idle'); // the report is open over the city
+      expect(rideKitMock.releases).toBe(rideKitMock.acquires);
+      // what comes after all changes nothing
+      stalled.resolve();
+      await flushAsync();
+      expect(session.stage).toBe('idle');
+      expect(rideKitMock.releases).toBe(rideKitMock.acquires);
+    } finally {
+      vi.useRealTimers();
+      errSpy.mockRestore();
+      session.exit();
+    }
+  });
 });
 
 describe('A4: OverlayInputGuard.suspend, FinaleDirector.suspend, and away gating', () => {
