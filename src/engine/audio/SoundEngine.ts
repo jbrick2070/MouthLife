@@ -820,12 +820,13 @@ export class SoundEngine {
 
   /**
    * Gets a finale's song ready to start (Watch the Ending from Home, say, on a fresh page): true once
-   * it is decoded, false if it fails, is muted, or takes longer than `maxWaitMs`, so the show never
-   * waits long and the synth score plays it instead. A song that arrives late is kept for next time.
+   * it is decoded, false if it fails or takes longer than `maxWaitMs`, so the show never waits long and
+   * the synth score plays it instead. A song that arrives late is kept for next time. With the sound off
+   * too: turning it on during the show brings the song in.
    */
   prepareFinaleTrack(index: number, maxWaitMs: number): Promise<boolean> {
     const file = resolveFinaleTrack(index, this.bundledFiles);
-    if (!file || this.prefs.muted) return Promise.resolve(false);
+    if (!file) return Promise.resolve(false);
     if (this.finaleDecoded.has(file)) return Promise.resolve(true);
     if (!this.isRecordingsOnline()) return Promise.resolve(false);
     if (!this.ctx) {

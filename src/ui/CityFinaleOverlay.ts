@@ -357,6 +357,8 @@ export class FinaleSoundtrack {
   private start(part: FinalePart, offsetSec: number): void {
     if (this.part === part) return;
     if (!this.songReady[part]) {
+      // Skip in the opening flight: the game's music stopped for the city's song, which never began.
+      if (part === 'ending' && this.songReady.city && this.part === null) this.onTrack?.(null, 0);
       this.stop();
       return;
     }

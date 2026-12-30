@@ -107,6 +107,15 @@ describe('M15: the city hands over to the ending by the show clock, whatever son
     single.st.beginEnding(0);
     expect(single.calls).toEqual([['city', 0]]);
   });
+
+  it('Skip in the opening flight, before the city song began: an ending without a song gives the game music back', () => {
+    // The show began silent for the city's song; nothing had started yet, so nothing told the game to come back.
+    const early = soundtrack(true, false);
+    early.st.beginEnding(0);
+    early.st.update(CITY + 1);
+    expect(early.calls).toEqual([[null, 0]]);
+    expect(early.st.playing()).toBe(null);
+  });
 });
 
 /** Just enough of an element tree for the modal: parents, children, inert, focus. */
@@ -703,6 +712,14 @@ describe('M16: Watch the Ending from Home gets its recording ready first', () =>
     await expect(ready).resolves.toBe(false);
     finishDecode({ duration: 60 });
     await vi.advanceTimersByTimeAsync(0);
+    expect(sound.hasFinaleTrack(-1)).toBe(true);
+  });
+
+  it('with the sound off it is got ready too, so turning the sound on brings the song in', async () => {
+    g.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+    const sound = engine(() => Promise.resolve({ duration: 60 }));
+    (sound as unknown as { prefs: { muted: boolean } }).prefs.muted = true;
+    await expect(sound.prepareFinaleTrack(-1, 1500)).resolves.toBe(true);
     expect(sound.hasFinaleTrack(-1)).toBe(true);
   });
 
