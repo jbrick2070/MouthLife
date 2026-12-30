@@ -262,6 +262,9 @@ test('the Retry link of a page that did not start loads the game again', async (
   assert.equal(host.navigate(retry, false), false);
   assert.deepEqual(host.loaded, [assets.startURL]);
   assert.equal(host.navigate(retry), false);
+  // Electron drops a load that starts inside the event that stops the link (seen in the packaged app).
+  assert.deepEqual(host.loaded, [assets.startURL]);
+  await new Promise(setImmediate);
   assert.deepEqual(host.loaded, [assets.startURL, assets.startURL]);
   assert.deepEqual(host.dialogs, []);
 });
