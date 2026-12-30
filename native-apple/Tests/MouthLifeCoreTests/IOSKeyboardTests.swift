@@ -205,6 +205,16 @@ final class IOSKeyboardTests: XCTestCase {
         XCTAssertFalse(pending.contains("'controls.toast.padView'"))
     }
 
+    /// The controller plays Toronto only: on any other stage the toast named a button that does nothing, and
+    /// used up the one toast of the session.
+    func testTheControllerToastShowsOnlyOnAStageTheControllerPlays() throws {
+        let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
+        XCTAssertTrue(hud.contains("if gamepadPauseStage != nil { onInputConnected(.pad, controlsOpen) }"))
+        let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
+        XCTAssertTrue(root.contains("let gamepadPauseStage = mountedGamepadStage"))
+        XCTAssertTrue(root.contains("guard coordinator.mode == .arcade, coordinator.activeCartridge.id == \"world_1\" else { return nil }"))
+    }
+
     // MARK: The app's wiring (source text)
 
     private func source(_ path: String) throws -> String {

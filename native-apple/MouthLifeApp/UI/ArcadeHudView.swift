@@ -476,7 +476,10 @@ public struct ArcadeHudView: View {
         #else
         // K5: a keyboard or controller connecting during the stage says where the controls are.
         .onChange(of: keyboardFocus?.keyboardConnects) { _, _ in onInputConnected(.keys, controlsOpen) }
-        .onChange(of: keyboardFocus?.padConnects) { _, _ in onInputConnected(.pad, controlsOpen) }
+        // The controller plays Toronto only, so only there does its toast name a button that works.
+        .onChange(of: keyboardFocus?.padConnects) { _, _ in
+            if gamepadPauseStage != nil { onInputConnected(.pad, controlsOpen) }
+        }
         #endif
         .onChange(of: keyboardFocus?.pauseRequest) { _, _ in
             if !isPausedSheet { openPauseCard() }
