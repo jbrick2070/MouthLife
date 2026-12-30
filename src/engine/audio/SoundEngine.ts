@@ -880,13 +880,15 @@ export class SoundEngine {
 
   /**
    * Plays a finale's song from `offsetSec` (where the show already is). If it is still loading it
-   * starts as soon as it can, at the right place, so the music stays on the show's beats.
+   * starts as soon as it can, at the right place, so the music stays on the show's beats. With the
+   * sound off it plays unheard, so turning the sound on brings it in where the show is.
    */
   playFinaleTrack(index: number, offsetSec: number): void {
-    this.stopFinaleTrack(0.25);
     const file = resolveFinaleTrack(index, this.bundledFiles);
     // only a song that is already loaded plays (the show decided on that when it began)
-    if (!file || this.prefs.muted || !this.finaleDecoded.has(file)) return;
+    const plays = file !== null && this.finaleDecoded.has(file);
+    this.stopFinaleTrack(0.25, plays);
+    if (!plays) return;
     this.unlockOnGesture();
     const token = ++this.finaleToken;
     const startedAt = performance.now() - offsetSec * 1000;
@@ -916,8 +918,12 @@ export class SoundEngine {
     this.finaleToken++;
     const voice = this.finaleVoice;
     this.finaleVoice = null;
-    const silenceChanged = !keepSilence && this.finaleTrackSilenced;
-    if (!keepSilence) this.finaleTrackSilenced = false;
+    const silenceChanged = !keepSilence && (this.finaleTrackSilenced || this.finaleHasOwnSong);
+    if (!keepSilence) {
+      this.finaleTrackSilenced = false;
+      // The part that comes next may have no song: the ending after the last city's.
+      this.finaleHasOwnSong = false;
+    }
     if (!voice || !this.ctx) {
       if (silenceChanged) this.applyPlaybackState();
       return;

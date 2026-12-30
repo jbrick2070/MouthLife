@@ -47,6 +47,46 @@ describe('the dive music at the start of an ending', () => {
     expect(music.last).toBeGreaterThan(0.01);
   });
 
+  it('gives way to the song in step when the sound is turned on during the show', async () => {
+    const { engine, music } = engineInADive();
+    const started: number[] = [];
+    const finale = param();
+    const inner = engine as unknown as Record<string, unknown> & {
+      ctx: Record<string, unknown>; prefs: { muted: boolean }; finaleDecoded: Set<string>;
+      finaleBuffers: Map<string, Promise<unknown>>; bundledFiles: string[]; applyPlaybackState(): void;
+    };
+    inner.bundledFiles = ['finale_toronto.mp3'];
+    inner.finaleDecoded.add('finale_toronto.mp3');
+    inner.finaleBuffers.set('finale_toronto.mp3', Promise.resolve({ duration: 30 }));
+    Object.assign(inner.ctx, {
+      createBufferSource: () => ({ connect() {}, stop() {}, start: (_at: number, offset: number) => started.push(offset) }),
+      createGain: () => ({ gain: param(), connect() {} }),
+    });
+    inner.finaleBus = { gain: finale };
+    inner.prefs.muted = true;
+    expect(engine.hasFinaleTrack(0)).toBe(true);
+    engine.setFinaleDucked(true, true);
+    engine.playFinaleTrack(0, 4);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(started).toHaveLength(1);
+    expect(started[0]).toBeGreaterThanOrEqual(4);
+    expect(finale.last).toBeLessThan(0.001);
+    inner.prefs.muted = false;
+    inner.applyPlaybackState();
+    expect(finale.last).toBeGreaterThan(0.01);
+    expect(music.last).toBeLessThan(0.001);
+  });
+
+  it('comes back, sunk, under an ending whose song did not load', () => {
+    const { engine, music } = engineInADive();
+    engine.setFinaleDucked(true, true);
+    expect(music.last).toBeLessThan(0.001);
+    engine.stopFinaleTrack(); // the city's part is over and the ending has no song
+    expect(music.last).toBeGreaterThan(0.001);
+    engine.setFinaleDucked(false);
+  });
+
   it('only sinks under a show the synth plays', () => {
     const { engine, music } = engineInADive();
     engine.setFinaleDucked(true);
@@ -62,6 +102,8 @@ describe('the dive music at the start of an ending', () => {
     const app = readFileSync('native-apple/MouthLifeApp/AppCoordinator.swift', 'utf8');
     expect(app).toMatch(/setFinaleDucked\(true, ownSong: songIndex\.map \{ NativeSoundEngine\.shared\.hasFinaleTrack\(\$0\) \}/);
     const sound = readFileSync('native-apple/MouthLifeApp/Audio/NativeSoundEngine.swift', 'utf8');
+    const vr = readFileSync('src/quest/finale/finaleSession.ts', 'utf8');
+    expect(vr).toContain("setFinaleDucked(true, this.kind === 'ending' ? decided.ending : decided.city)");
     expect(sound).toContain('finaleDucked ? (finaleHasOwnSong || finalePlayer != nil ? 0.0 : 0.12) : 1.0');
   });
 });

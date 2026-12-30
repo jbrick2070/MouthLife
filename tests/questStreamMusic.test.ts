@@ -507,7 +507,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       gameplayScene.add(rig, comfortOverlay);
       const xrCamera = new THREE.PerspectiveCamera();
 
-      const duckCalls: boolean[] = [];
+      const duckCalls: Array<[boolean, boolean?]> = [];
       const prepared: number[] = [];
       const played: Array<{ idx: number; off: number }> = [];
       const stopped: number[] = [];
@@ -515,7 +515,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
 
       let ready = true;
       const soundEngine = {
-        setFinaleDucked: (b: boolean) => duckCalls.push(b),
+        setFinaleDucked: (b: boolean, ownSong?: boolean) => duckCalls.push([b, ownSong]),
         playFinaleNotes: (notes: readonly FinaleNote[]) => notesPlayed.push(...notes),
         hasFinaleTrack: (idx: number) => ready && idx === index,
         prepareFinaleTrack: (idx: number) => {
@@ -594,7 +594,8 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       await new Promise((r) => setTimeout(r, 20));
       session.step({ dt: 2.0, presenting: false, viewer: null, bHeld: false, xHeld: false, aHeld: false, ray: null });
       expect(session.stage).toBe('playing');
-      expect(duckCalls).toEqual([true]);
+      // its own song, so the city's music stops at once and not when the song starts
+      expect(duckCalls).toEqual([[true, true]]);
 
       // Bonus flights start the recording immediately. The campaign first plays its 12.5 s tour.
       expect(played.length).toBe(tour ? 0 : 1);
@@ -628,7 +629,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
         for (let i = 0; i < 5; i++) session.step(frame);
         expect(session.stage).toBe('sanctuary');
         expect(stopped.length).toBe(2);
-        expect(duckCalls.at(-1)).toBe(false);
+        expect(duckCalls.at(-1)![0]).toBe(false);
         ready = false;
         notesPlayed.length = 0;
         session.begin({ report, finishes, forceKind: 'city' });
@@ -644,7 +645,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       // Exit leaves no song playing, turns ducking off, and releases the shared kit.
       session.exit();
       expect(stopped.length).toBe(2);
-      expect(duckCalls[duckCalls.length - 1]).toBe(false);
+      expect(duckCalls[duckCalls.length - 1][0]).toBe(false);
       expect(rideKitMock.acquires).toBe(1);
       expect(rideKitMock.releases).toBe(1);
     } finally {

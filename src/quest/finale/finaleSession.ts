@@ -538,7 +538,7 @@ export class FinaleSession {
     this.prevWaiting = false;
     const decided = this.song.decide(this.worldIndex, this.kind);
     this.director?.useSongs(decided);
-    this.deps.soundEngine.setFinaleDucked(true);
+    this.deps.soundEngine.setFinaleDucked(true, this.kind === 'ending' ? decided.ending : decided.city);
     this.stage = 'playing';
   }
 
