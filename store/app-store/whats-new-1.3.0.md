@@ -1,6 +1,7 @@
 # What's New in 1.3.0 (App Store, iOS and macOS)
 
-Submitted 2026-12-29 with build 29 (commit f1ed1e1d) for iPhone and Mac; waiting for review, released after approval. The listing has
+First submitted 2026-12-29 with build 29 (commit f1ed1e1d). Since 2026-12-30 build 31 (commit fb7f5fbe) waits for review in its place, for
+iPhone and Mac; released after approval. The listing has
 one language, English (U.S.), on both platforms.
 
 ```text
