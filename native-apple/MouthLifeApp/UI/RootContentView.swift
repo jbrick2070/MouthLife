@@ -273,7 +273,10 @@ public struct RootContentView: View {
         var viewport = MouthLife3DViewport(
             controller: coordinator.sceneController,
             paused: coordinator.finale != nil,
-            quality: coordinator.pictureQuality
+            quality: coordinator.pictureQuality,
+            // The score: a slow turn round the city behind the card. At full speed an iPhone 16 Pro, warm from
+            // the dive, went on to "serious" heat there (29 December 2026).
+            framesPerSecond: coordinator.mode == .report ? 60 : 120
         )
         #if os(macOS)
         viewport.keyboardFocus = arcadeKeyboardFocus

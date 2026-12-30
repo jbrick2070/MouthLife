@@ -117,6 +117,8 @@ public struct MouthLife3DViewport: UIViewRepresentable {
     public let controller: MouthLifeSceneController
     /// True while something covers the whole screen (a finale): the game's scene stops drawing.
     public var paused: Bool
+    /// The most frames a second the picture is drawn at: fewer on a calm screen, so a warm phone can cool.
+    public var framesPerSecond: Int
     /// The picture quality in use. A value of this view, so a change of quality updates the view.
     public var quality: QualityTier
     var inputFocus: ArcadeInputFocus?
@@ -128,9 +130,10 @@ public struct MouthLife3DViewport: UIViewRepresentable {
     var gamepadStage: ObjectIdentifier?
     var liveGamepadStage: (() -> ObjectIdentifier?)?
 
-    public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra) {
+    public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra, framesPerSecond: Int = 120) {
         self.controller = controller
         self.paused = paused
+        self.framesPerSecond = framesPerSecond
         self.quality = quality
     }
 
@@ -143,7 +146,7 @@ public struct MouthLife3DViewport: UIViewRepresentable {
         scnView.scene = controller.scene
         scnView.pointOfView = controller.cameraNode
         scnView.delegate = controller
-        scnView.preferredFramesPerSecond = 120
+        scnView.preferredFramesPerSecond = framesPerSecond
         scnView.rendersContinuously = true
         scnView.isPlaying = true
         scnView.antialiasingMode = .multisampling4X
@@ -155,7 +158,7 @@ public struct MouthLife3DViewport: UIViewRepresentable {
     public func updateUIView(_ uiView: InteractiveMetalSCNView, context: Context) {
         // SwiftUI calls this on every update of the screen around it. Each value is written only
         // when it really changes: setting the anti-aliasing rebuilds the view's render targets.
-        if uiView.preferredFramesPerSecond != 120 { uiView.preferredFramesPerSecond = 120 }
+        if uiView.preferredFramesPerSecond != framesPerSecond { uiView.preferredFramesPerSecond = framesPerSecond }
         if uiView.isPlaying == paused { uiView.isPlaying = !paused }
         if uiView.rendersContinuously == paused { uiView.rendersContinuously = !paused }
         let antialiasing = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
@@ -755,6 +758,8 @@ public struct MouthLife3DViewport: NSViewRepresentable {
     public let controller: MouthLifeSceneController
     /// True while something covers the whole screen (a finale): the game's scene stops drawing.
     public var paused: Bool
+    /// The most frames a second the picture is drawn at: fewer on a calm screen, so a warm phone can cool.
+    public var framesPerSecond: Int
     /// The picture quality in use. A value of this view, so a change of quality updates the view.
     public var quality: QualityTier
     var keyboardFocus: MacArcadeKeyboardFocus?
@@ -764,9 +769,10 @@ public struct MouthLife3DViewport: NSViewRepresentable {
     var gamepadStage: ObjectIdentifier?
     var liveGamepadStage: (() -> ObjectIdentifier?)?
 
-    public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra) {
+    public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra, framesPerSecond: Int = 120) {
         self.controller = controller
         self.paused = paused
+        self.framesPerSecond = framesPerSecond
         self.quality = quality
     }
 
@@ -779,7 +785,7 @@ public struct MouthLife3DViewport: NSViewRepresentable {
         scnView.scene = controller.scene
         scnView.pointOfView = controller.cameraNode
         scnView.delegate = controller
-        scnView.preferredFramesPerSecond = 120
+        scnView.preferredFramesPerSecond = framesPerSecond
         scnView.rendersContinuously = true
         scnView.isPlaying = true
         scnView.antialiasingMode = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
@@ -791,7 +797,7 @@ public struct MouthLife3DViewport: NSViewRepresentable {
         // As on the iPhone: SwiftUI calls this on every update of the screen around it, so each
         // value is written only when it really changes (setting the anti-aliasing rebuilds the
         // view's render targets), and the picture quality now sets the anti-aliasing here too (C-9).
-        if nsView.preferredFramesPerSecond != 120 { nsView.preferredFramesPerSecond = 120 }
+        if nsView.preferredFramesPerSecond != framesPerSecond { nsView.preferredFramesPerSecond = framesPerSecond }
         if nsView.isPlaying == paused { nsView.isPlaying = !paused }
         if nsView.rendersContinuously == paused { nsView.rendersContinuously = !paused }
         let antialiasing = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
