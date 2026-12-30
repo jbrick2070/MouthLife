@@ -853,6 +853,19 @@ describe('Sync Code counters and upgrade slots (agy review BUG-15, 29 November)'
     const merged = mergeSaves(createDefaultSave(T0), { ...loaded, equippedUpgrades: { ...loaded.equippedUpgrades, brush: floss.id } });
     expect(merged.equippedUpgrades.brush).toBeNull();
   });
+
+  it('an older code does not put back an upgrade unequipped since, and still brings one never owned here', () => {
+    const [brush, floss] = (['brush', 'floss'] as const).map((slot) => UPGRADE_CATALOG.find((u) => u.slot === slot)!.id);
+    const older = createDefaultSave(T0);
+    older.unlockedUpgrades = [brush, floss];
+    older.equippedUpgrades = { brush, floss, rinse: null };
+    const newer = createDefaultSave(T0 + 60_000);
+    newer.unlockedUpgrades = [brush];
+    expect(mergeSaves(newer, older).equippedUpgrades).toEqual({ brush: null, floss, rinse: null });
+    expect(mergeSaves(older, newer).equippedUpgrades).toEqual({ brush: null, floss, rinse: null });
+    // the code of a brand-new device's restore is the one whose choices count
+    expect(mergeSaves(newer, older, true).equippedUpgrades).toEqual({ brush, floss, rinse: null });
+  });
 });
 
 describe('a primary read failure is not an empty slot', () => {

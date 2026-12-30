@@ -1548,8 +1548,11 @@ public final class SaveSystem {
             daily[day] = DailySlotLog(fullRewards: max(a.fullRewards, b.fullRewards), tips: max(a.tips, b.tips))
         }
         let unlocked = union(current.unlockedUpgrades, imported.unlockedUpgrades)
-        func pick(_ slot: KeyPath<EquippedUpgrades, String?>) -> String? {
-            let want = newer.equippedUpgrades[keyPath: slot] ?? current.equippedUpgrades[keyPath: slot] ?? imported.equippedUpgrades[keyPath: slot]
+        func pick(_ slot: ActuatorKind) -> String? {
+            // An unlock fills an empty slot, so a newer save that owns something for it was unequipped on purpose.
+            let chosen = UpgradeCatalog.upgrades(for: slot).contains { newer.unlockedUpgrades.contains($0.id) }
+            let want = newer.equippedUpgrades[slot]
+                ?? (chosen ? nil : current.equippedUpgrades[slot] ?? imported.equippedUpgrades[slot])
             guard let want, unlocked.contains(want) else { return nil }
             return want
         }
@@ -1567,7 +1570,7 @@ public final class SaveSystem {
         out.pendingSupplyBeacons = wallet(current.pendingSupplyBeacons, imported.pendingSupplyBeacons)
         out.remineralizedOverdriveRuns = wallet(current.remineralizedOverdriveRuns, imported.remineralizedOverdriveRuns)
         out.unlockedUpgrades = unlocked
-        out.equippedUpgrades = EquippedUpgrades(brush: pick(\.brush), floss: pick(\.floss), rinse: pick(\.rinse))
+        out.equippedUpgrades = EquippedUpgrades(brush: pick(.brush), floss: pick(.floss), rinse: pick(.rinse))
         out.unlockedHistoryNotes = union(current.unlockedHistoryNotes, imported.unlockedHistoryNotes)
         out.qualityPreference = current.qualityPreference
         out.worlds = worlds

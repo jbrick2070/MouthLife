@@ -1719,7 +1719,10 @@ export function mergeSaves(
   }
   const unlockedUpgrades = union(current.unlockedUpgrades, imported.unlockedUpgrades);
   const pick = (slot: 'brush' | 'floss' | 'rinse'): string | null => {
-    const want = newer.equippedUpgrades[slot] ?? current.equippedUpgrades[slot] ?? imported.equippedUpgrades[slot];
+    // An unlock fills an empty slot, so a newer save that owns something for it was unequipped on purpose.
+    const chosen = newer.unlockedUpgrades.some((id) => UPGRADE_SLOT.get(id) === slot);
+    const want = newer.equippedUpgrades[slot]
+      ?? (chosen ? null : current.equippedUpgrades[slot] ?? imported.equippedUpgrades[slot]);
     return want && unlockedUpgrades.includes(want) && UPGRADE_SLOT.get(want) === slot ? want : null;
   };
   // A code that brings nothing new is an older copy of this save (M03): spent ions, beacons and

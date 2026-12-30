@@ -326,6 +326,23 @@ final class QAFixTests: XCTestCase {
         XCTAssertEqual(merged.fluorideIons, 300)
     }
 
+    // An older code does not put back an upgrade unequipped since, and still brings one never owned
+    // here (web twin: tests/saveIntegrity.test.ts).
+    func testAnOlderCodeLeavesAnUnequippedUpgradeOff() throws {
+        let brush = try XCTUnwrap(UpgradeCatalog.upgrades(for: .brush).first).id
+        let floss = try XCTUnwrap(UpgradeCatalog.upgrades(for: .floss).first).id
+        var older = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000)
+        older.unlockedUpgrades = [brush, floss]
+        older.equippedUpgrades = EquippedUpgrades(brush: brush, floss: floss, rinse: nil)
+        var newer = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_060_000)
+        newer.unlockedUpgrades = [brush]
+        let kept = EquippedUpgrades(brush: nil, floss: floss, rinse: nil)
+        XCTAssertEqual(SaveSystem.mergeSaves(current: newer, imported: older).equippedUpgrades, kept)
+        XCTAssertEqual(SaveSystem.mergeSaves(current: older, imported: newer).equippedUpgrades, kept)
+        let restored = SaveSystem.mergeSaves(current: newer, imported: older, preferImported: true)
+        XCTAssertEqual(restored.equippedUpgrades, older.equippedUpgrades)
+    }
+
     // The Prologue's hardness scale: the web's five specimens, softest first, enamel picked first.
     func testMohsSpecimensMatchTheWeb() {
         XCTAssertEqual(MohsSpecimens.all.map(\.name), ["Pure Gold", "Iron / Mild Steel", "Tooth Enamel", "Crystalline Quartz", "Diamond"])
