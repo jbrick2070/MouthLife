@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -5,7 +6,7 @@ vi.mock('../src/engine/render/models/modelFetch', () => ({ fetchModelTexture: vi
 vi.mock('../src/engine/render/models/cityKits', () => ({ loadCityKit: vi.fn(async () => null) }));
 
 import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
-import { preloadCityEnding, skyStripNow } from '../src/engine/render/models/finaleDriftArt';
+import { preloadCityEnding, releaseFinaleArt, skyStripNow } from '../src/engine/render/models/finaleDriftArt';
 import { FINALE_SKIES } from '../src/engine/render/models/finaleSkyStrip';
 
 describe('the painted evening in a finale', () => {
@@ -15,6 +16,25 @@ describe('the painted evening in a finale', () => {
     await preloadCityEnding(2, [], 'medium');
     expect(skyStripNow(2)).not.toBeNull();
     expect(skyStripNow(0)).toBeNull();
+  });
+
+  it('goes when the ending watched from Home is over: no stage comes to let it go', async () => {
+    await preloadCityEnding(0, [], 'ultra');
+    const strip = skyStripNow(0) as unknown as { dispose: () => void };
+    const freed = vi.spyOn(strip, 'dispose');
+    releaseFinaleArt();
+    expect(freed).toHaveBeenCalledTimes(1);
+    expect(skyStripNow(0)).toBeNull();
+    // one still on its way is freed as it arrives
+    const coming = preloadCityEnding(0, [], 'ultra');
+    releaseFinaleArt();
+    await coming;
+    expect(skyStripNow(0)).toBeNull();
+    const main = readFileSync('src/main.ts', 'utf8');
+    const done = main.slice(main.indexOf('onDone: () => {', main.indexOf('new CityFinaleOverlay({')));
+    const body = done.slice(0, done.indexOf('then();'));
+    expect(body.indexOf('overlay.dispose()')).toBeLessThan(body.indexOf('releaseCityKit()'));
+    expect(body).toContain('releaseFinaleArt()');
   });
 
   it('is not fetched on the low level', async () => {

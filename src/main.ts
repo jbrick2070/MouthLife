@@ -79,7 +79,8 @@ import { legendScheme } from './engine/controls/controlLegend';
 import type { GuideEnv } from './engine/controls/controlsGuide';
 import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
-import { followQuality, preloadCityEnding } from './engine/render/models/finaleDriftArt';
+import { releaseCityKit } from './engine/render/models/cityKits';
+import { followQuality, preloadCityEnding, releaseFinaleArt } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { PACER_PROP_ASSET_URLS } from './engine/render/PacerPropRig';
@@ -350,6 +351,11 @@ function bootstrapMouthLife(): void {
         diary.finaleOver();
         overlay.dispose();
         if (finaleOverlay === overlay) finaleOverlay = null;
+        if (kind === 'ending') {
+          // Watched from Home: a city's models and the painted skies have no stage to free them, as on Apple.
+          releaseCityKit();
+          releaseFinaleArt();
+        }
         finaleActive = false;
         sceneHidden = false;
         clock.setShowAwake(false);

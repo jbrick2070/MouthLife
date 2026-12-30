@@ -82,6 +82,15 @@ export function preloadCityEnding(worldIndex: number, finishes: readonly MolarFi
   return Promise.all([loadCityKit(city), load(city), next ? load(next) : null, earth ? load(earth) : null, load(`sky:${city}`)]);
 }
 
+/** Lets every picture here go: the ending watched from Home loads them all, and no stage follows to free them. */
+export function releaseFinaleArt(): void {
+  for (const sheet of sheets.values()) {
+    sheet.wanted = false;
+    sheet.picture?.dispose();
+  }
+  sheets.clear();
+}
+
 /**
  * Keeps the ending of the stage in play ready: a stage that opened on the low level loaded nothing for it, so it is
  * asked for again when the quality changes. `stageNow`: the city's campaign index, or -1 when no city is being played.
