@@ -1,5 +1,6 @@
 import { MAX_OVERDRIVE_RUNS, MAX_SUPPLY_BEACONS } from '../../config/gameConfig';
 import {
+  BONUS_CITIES,
   HISTORY_NOTE_IDS,
   HOST_CITIES,
   ALL_CITIES,
@@ -45,6 +46,13 @@ export const SAVE_GENERATION_KEY = 'mouthlife_save_generation';
 export const SAVE_UNREADABLE_COPY_KEY = 'mouthlife_save_v2_unreadable';
 /** A copy of a version-1 save, kept before its first rewrite in the version-2 shape (H02). */
 export const SAVE_V1_COPY_KEY = 'mouthlife_save_v1_copy';
+/**
+ * The bonus-city records of the last save this build wrote. A page still running the five-city build
+ * (an open tab, an old offline cache) drops them from the save when it writes; this puts them back.
+ */
+export const SAVE_BONUS_COPY_KEY = 'mouthlife_save_bonus_copy';
+/** Everything of an old save kept beside the save itself: Erase Save removes each one. */
+const KEPT_COPY_KEYS = [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY, SAVE_BONUS_COPY_KEY] as const;
 /** Written and read back once before a watch brush is settled: storage that does not keep it is refused. */
 const STORAGE_PROBE_KEY = 'mouthlife.watch.storageProbe';
 
@@ -787,6 +795,48 @@ export class SaveSystem {
     }
   }
 
+  /** The stored save, with any bonus city an older build dropped from it put back. */
+  private readStored(rawText: string, nowEpochMs: number): StoredSaveRead {
+    const read = readStoredSave(rawText, nowEpochMs);
+    if (read.kind === 'ok') this.restoreBonusCities(read.save, nowEpochMs);
+    return read;
+  }
+
+  /** Only into the save the copy was made from: an erase changes the generation, the erase id or both. */
+  private restoreBonusCities(save: MouthLifeSaveV2, nowEpochMs: number): void {
+    const text = this.readKey(SAVE_BONUS_COPY_KEY);
+    if (!text) return;
+    let copy: unknown;
+    try {
+      copy = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!isPlainObject(copy) || copy.v !== 1) return;
+    if (copy.lineage !== eraseIdOf(save) || copy.generation !== (this.readKey(SAVE_GENERATION_KEY) ?? '')) return;
+    const kept = migrateSave({ schemaVersion: 2, worlds: copy.worlds, unlockedHistoryNotes: copy.notes }, nowEpochMs);
+    for (const { worldId, historyNoteId } of BONUS_CITIES) {
+      if (!save.worlds[worldId] && kept.worlds[worldId]) save.worlds[worldId] = kept.worlds[worldId];
+      if (kept.unlockedHistoryNotes.includes(historyNoteId) && !save.unlockedHistoryNotes.includes(historyNoteId)) {
+        save.unlockedHistoryNotes.push(historyNoteId);
+      }
+    }
+  }
+
+  /** After each stored save: the copy always matches it, and goes when the save has no bonus city. */
+  private keepBonusCities(save: MouthLifeSaveV2): void {
+    const cities = BONUS_CITIES.filter(({ worldId }) => save.worlds[worldId]);
+    const notes = BONUS_CITIES.map((c) => c.historyNoteId).filter((id) => save.unlockedHistoryNotes.includes(id));
+    const stored = this.readKey(SAVE_BONUS_COPY_KEY);
+    if (!cities.length && !notes.length) {
+      if (stored) this.removeKey(SAVE_BONUS_COPY_KEY);
+      return;
+    }
+    const worlds = Object.fromEntries(cities.map(({ worldId }) => [worldId, save.worlds[worldId]]));
+    const text = JSON.stringify({ v: 1, generation: this.generation, lineage: eraseIdOf(save), worlds, notes });
+    if (text !== stored) this.writeKey(SAVE_BONUS_COPY_KEY, text);
+  }
+
   private markSeen(rawText: string, save: MouthLifeSaveV2): void {
     this.lastSeenRaw = rawText;
     this.lastSeenSave = cloneSave(save);
@@ -813,7 +863,7 @@ export class SaveSystem {
       this.persistInternal(nowEpochMs);
       return this.currentSave;
     }
-    const read = readStoredSave(rawText, nowEpochMs);
+    const read = this.readStored(rawText, nowEpochMs);
     if (read.kind === 'ok') {
       if (read.schemaVersion === 1) this.keepCopy(SAVE_V1_COPY_KEY, rawText, { lineage: eraseIdOf(read.save) });
       this.outcome = 'loaded';
@@ -872,7 +922,7 @@ export class SaveSystem {
     if (this.persistenceSuspended) return false;
     const rawText = snapshot === undefined ? this.readPrimary() : snapshot;
     if (rawText == null || rawText === this.lastSeenRaw) return false;
-    const read = readStoredSave(rawText, nowEpochMs);
+    const read = this.readStored(rawText, nowEpochMs);
     if (read.kind !== 'ok') {
       // Found while this tab was open: a newer version's save names its lineage; damaged bytes
       // are taken to be this tab's.
@@ -1171,18 +1221,18 @@ export class SaveSystem {
 
   /**
    * Erase Save: a brand-new save, and nothing of the old one left on this device. On top of
-   * `resetToFreshSave` it takes away the two copies kept of a save this version could not read
-   * and of a version-1 save (H02): an erase that leaves a copy of the old progress behind is not
-   * an erase. The copies go first, so the fresh save is announced with nothing old still stored.
+   * `resetToFreshSave` it takes away the copies kept of a save this version could not read, of a
+   * version-1 save (H02) and of the bonus cities: an erase that leaves a copy of the old progress
+   * behind is not an erase. The copies go first, so the fresh save is announced with nothing old still stored.
    */
   eraseSaveAndKeptCopies(nowEpochMs = Date.now(), identity?: EraseIdentity): MouthLifeSaveV2 {
     const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
-    for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) this.removeKey(key);
+    for (const key of KEPT_COPY_KEYS) this.removeKey(key);
     const fresh = this.resetToFreshSave(nowEpochMs, erase);
     // readKey treats a failed read as an empty store, which cannot prove removal.
     try {
       const store = this.getStorage();
-      if (store.getItem(SAVE_UNREADABLE_COPY_KEY) || store.getItem(SAVE_V1_COPY_KEY)) this.freshStored = false;
+      if (KEPT_COPY_KEYS.some((key) => store.getItem(key))) this.freshStored = false;
     } catch {
       this.freshStored = false;
     }
@@ -1194,7 +1244,7 @@ export class SaveSystem {
     const fresh = this.createFreshSave(eraseIdentityFor(this.currentSave, null, nowEpochMs), nowEpochMs);
     try {
       const storage = this.getStorage();
-      for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) {
+      for (const key of KEPT_COPY_KEYS) {
         if (!storage.getItem(key)) continue;
         if (storage.removeItem) storage.removeItem(key);
         else storage.setItem(key, '');
@@ -1436,6 +1486,7 @@ export class SaveSystem {
       this.generation = '';
     }
     this.markSeen(serialized, save);
+    this.keepBonusCities(save);
     return true;
   }
 

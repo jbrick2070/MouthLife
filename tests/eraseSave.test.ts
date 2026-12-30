@@ -328,6 +328,7 @@ const ERASED: Record<string, string> = {
   mouthlife_save_generation: 'a new mark, which tells other open tabs to take the fresh save',
   mouthlife_save_v2_unreadable: 'removed: the copy kept of a save that could not be read',
   mouthlife_save_v1_copy: 'removed: the copy kept of a version-1 save',
+  mouthlife_save_bonus_copy: 'removed: the copy kept of the bonus-city records',
   'mouthlife.pacer.hasSeenIntro': 'removed: the "Time Your Real Brush" card shows again',
   'mouthlife.hintsSeen': 'emptied: the one-time hints and the first city coach come back',
   'mouthlife.tutorial': 'back to the start: How to Play is offered again',
@@ -390,6 +391,7 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   save.totalBrushStamps = 21;
   save.fluorideIons = 640;
   save.worlds.world_1 = { ...save.worlds.world_1, completed: true, timesCleared: 2, bestScore: 8000, bestGrade: 'A' };
+  save.worlds.world_6 = { ...save.worlds.world_1 };
   saveSys.save(save, T0 + 1);
   return { saveSys, gate };
 }
