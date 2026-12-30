@@ -1,6 +1,7 @@
-# What's New in 1.3.0 (App Store, iOS and macOS): draft, not submitted
+# What's New in 1.3.0 (App Store, iOS and macOS)
 
-The App Store listing has one language, English (U.S.), on both platforms (checked 2026-12-25). Paste this into both.
+Submitted 2026-12-29 with build 29 (commit f1ed1e1d) for iPhone and Mac; waiting for review, released after approval. The listing has
+one language, English (U.S.), on both platforms.
 
 ```text
 MouthLife 1.3.0 opens the way to three new cities.
