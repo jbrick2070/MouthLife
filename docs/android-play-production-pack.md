@@ -418,6 +418,102 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 ---
 
+## 5. "What's New in 1.3.0" Release Notes (draft, not submitted)
+
+Translated with agy Neon 2026-12-29 (a model's work, not read by native speakers); all 11 entries are under 500 characters. Microsoft's
+"What's new in this version" takes the same text: `es-ES` for its Spanish and the matching entry for its nine other languages.
+
+```xml
+<en-US>
+MouthLife 1.3.0 opens the way to three new cities.
+• Finish the first five cities to earn a new ship, HYDRA-II.
+• Fly it to Geyser Reef, Prism Vault and Lantern Canals, each with its own song and ending.
+• Landmarks in Toronto, New Orleans, Accra and Tokyo have richer colors.
+• Endings start more smoothly, and the old music stops right away.
+• Saving and moving your progress is more reliable.
+</en-US>
+<es-419>
+MouthLife 1.3.0 abre el camino a tres nuevas ciudades.
+• Completa las primeras cinco ciudades para ganar una nueva nave, HYDRA-II.
+• Vuela en ella al Arrecife de los Géiseres, la Bóveda de Prismas y los Canales de los Faroles, cada ciudad con su propia canción y final.
+• Los monumentos de Toronto, Nueva Orleans, Acra y Tokio tienen colores más vivos.
+• Los finales empiezan con más fluidez y la música anterior se detiene al instante.
+• Guardar y mover tu progreso es más confiable.
+</es-419>
+<es-ES>
+MouthLife 1.3.0 abre el camino a tres nuevas ciudades.
+• Completa las cinco primeras ciudades para conseguir una nave nueva, HYDRA-II.
+• Vuela con ella al Arrecife de los Géiseres, la Bóveda de Prismas y los Canales de los Faroles, cada ciudad con su propia canción y final.
+• Los monumentos de Toronto, Nueva Orleans, Acra y Tokio lucen colores más vivos.
+• Los finales empiezan con más fluidez y la música anterior se para al momento.
+• Guardar y pasar tu progreso es más fiable.
+</es-ES>
+<ja-JP>
+MouthLife 1.3.0で、新しい3つの街への道が開きます。
+• 最初の5つの街をクリアすると、新しい船「HYDRA-II」が手に入ります。
+• その船で間欠泉のサンゴ礁、プリズムの宝庫、ランタンの運河へ飛び立てます。それぞれに専用の曲とエンディングがあります。
+• トロント、ニューオーリンズ、アクラ、東京のランドマークが、より豊かな色合いになりました。
+• エンディングがもっとスムーズに始まり、それまでの音楽もすぐに止まります。
+• 進行状況の保存や引き継ぎがより安定しました。
+</ja-JP>
+<de-DE>
+MouthLife 1.3.0 öffnet den Weg zu drei neuen Städten.
+• Beende die ersten fünf Städte und hol dir ein neues Schiff: HYDRA-II.
+• Flieg damit zu neuen Zielen: Geysirriff, Prismengewölbe und Laternenkanäle – alle mit eigenem Lied und Ende.
+• Wahrzeichen in Toronto, New Orleans, Accra und Tokio haben sattere Farben.
+• Die Enden starten flüssiger und die vorherige Musik stoppt sofort.
+• Das Speichern und Übertragen deines Fortschritts ist zuverlässiger.
+</de-DE>
+<fr-FR>
+MouthLife 1.3.0 ouvre la voie à trois nouvelles villes.
+• Finis les cinq premières villes pour gagner un nouveau vaisseau, HYDRA-II.
+• Pilote-le vers le Récif des Geysers, la Voûte des Prismes et les Canaux aux Lanternes, chacune avec sa chanson et sa fin.
+• Les monuments de Toronto, La Nouvelle-Orléans, Accra et Tokyo ont des couleurs plus riches.
+• Les fins démarrent plus en douceur et la musique précédente s'arrête aussitôt.
+• Sauvegarder et transférer ta progression est plus fiable.
+</fr-FR>
+<pt-BR>
+MouthLife 1.3.0 abre caminho para três novas cidades.
+• Termine as cinco primeiras cidades para ganhar uma nova nave, HYDRA-II.
+• Voe com ela até o Recife dos Gêiseres, a Abóbada dos Prismas e os Canais das Lanternas, cada cidade com sua própria música e final.
+• Os pontos turísticos de Toronto, Nova Orleans, Acra e Tóquio têm cores mais vivas.
+• Os finais começam com mais fluidez e a música anterior para na hora.
+• Salvar e transferir seu progresso está mais confiável.
+</pt-BR>
+<ko-KR>
+MouthLife 1.3.0에서 새로운 도시 세 곳으로 가는 길이 열려요.
+• 처음 다섯 도시를 마치면 새 비행선 HYDRA-II를 얻을 수 있어요.
+• HYDRA-II를 타고 간헐천 산호초, 프리즘 금고, 등불 운하로 날아가 보세요. 각 도시마다 고유한 노래와 엔딩이 있어요.
+• 토론토, 뉴올리언스, 아크라, 도쿄의 랜드마크 색감이 더 풍부해졌어요.
+• 엔딩이 더 부드럽게 시작되고, 이전 음악은 바로 멈춰요.
+• 진행 상황을 저장하고 옮기는 기능이 더 안정적이에요.
+</ko-KR>
+<zh-CN>
+MouthLife 1.3.0 为你开启通往三座新城市的旅程。
+• 完成前五座城市，即可获得新飞船 HYDRA-II。
+• 驾驶它飞往喷泉礁、棱镜宝库和灯笼运河，每座城市都有专属歌曲和结局。
+• 多伦多、新奥尔良、阿克拉和东京的地标色彩更加丰富。
+• 结局开始得更流畅，之前的音乐会马上停止。
+• 保存和迁移你的进度更加可靠。
+</zh-CN>
+<zh-TW>
+MouthLife 1.3.0 為你開啟通往三座新城市的道路。
+• 完成前五座城市，就能獲得新飛船 HYDRA-II。
+• 駕駛它飛往噴泉礁、稜鏡寶庫和燈籠運河，每座城市都有專屬歌曲和結局。
+• 多倫多、紐奧良、阿克拉和東京的地標色彩更豐富。
+• 結局開始得更流暢，之前的音樂會馬上停止。
+• 儲存和轉移你的進度更可靠了。
+</zh-TW>
+<zh-HK>
+MouthLife 1.3.0 為你開啟通往三個新城市的旅程。
+• 完成首五個城市，便可獲得新飛船 HYDRA-II。
+• 駕駛它飛往噴泉礁、棱鏡寶庫及燈籠運河，每個城市都有專屬歌曲及結局。
+• 多倫多、新奧爾良、阿克拉及東京的地標色彩更豐富。
+• 結局開始得更流暢，之前的音樂會即時停止。
+• 儲存及轉移你的進度更可靠。
+</zh-HK>
+```
+
 ## 5a. "What's New in 1.2.2" Release Notes (versionCode 18)
 
 Translated with agy Neon 2026-12-25; all 11 entries are under 500 characters (the longest has 396).
