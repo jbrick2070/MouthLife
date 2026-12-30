@@ -338,8 +338,8 @@ function createWindow() {
     });
   }
   // Only the game's own page may load again (Reload on the graphics-failure card). The page's Retry
-  // link asks for its folder, as it must on the website: here that is the same page. It loads after this
-  // event: Electron drops a load that starts inside it.
+  // link asks for its folder, as it must on the website: here that is the same page. It loads once this
+  // event, which stops the link, is over.
   contents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame && event.url === startURL) return;
     event.preventDefault();
